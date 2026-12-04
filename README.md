@@ -1,0 +1,139 @@
+# Atlas 2 — Mercy Technology
+
+Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrôlé, performances, démarrage et maintenance Windows. Code source sous **licence MIT**. Le cœur est gratuit ; l’assistance, la formation et les déploiements peuvent être proposés séparément par Mercy Technology.
+
+[Télécharger l’installateur Windows](https://github.com/DieumerciMahamba/atlas-mercy-technology/releases/latest) · [Code source](https://github.com/DieumerciMahamba/atlas-mercy-technology) · [Signaler un problème](https://github.com/DieumerciMahamba/atlas-mercy-technology/issues)
+
+## Lancer l’application
+
+Téléchargez **Atlas-Setup-2.1.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation et n’ajoute pas Atlas au démarrage de Windows.
+
+La désinstallation se fait depuis les applications Windows. Les mises à niveau conservent vos préférences et journaux. Une réparation en cours bloque la mise à niveau et la désinstallation jusqu’à sa fin ; aucun processus n’est arrêté de force.
+
+La version portable reste disponible : ouvrez **Atlas/Atlas.exe** après extraction. Dans le projet source, utilisez **dist/Atlas/Atlas.exe** ou **Lancer Atlas.cmd**. Conservez l’ensemble du dossier `Atlas` (y compris `_internal`) dans un emplacement où vous pouvez écrire : son sous-dossier `.atlas` contient les préférences, les journaux de maintenance et le fichier de session. Ce format évite de réextraire les ressources à chaque démarrage.
+
+Les premières distributions ne sont pas signées avec un certificat Authenticode. Les empreintes SHA-256 sont jointes aux fichiers de la Release.
+
+La version source se lance avec `python app.py`, avec Python **3.12 ou plus récent**, sans dépendance d’exécution supplémentaire. Le lanceur préfère l’exécutable s’il est présent.
+
+L’interface s’ouvre dans une fenêtre Microsoft Edge, ou le navigateur par défaut. Le moteur écoute exclusivement sur `127.0.0.1`, avec port aléatoire et secret de session. Une seule instance par installation est autorisée sous Windows. Utilisez **Quitter Atlas** pour arrêter le moteur ; fermer seulement la fenêtre permet de retrouver la session au prochain lancement.
+
+## Stockage et périphériques
+
+- **Nouvelle analyse** permet de cocher plusieurs disques, tous les disques accessibles, ou de choisir un dossier précis.
+- **Disques & périphériques** présente les volumes internes, USB et externes accessibles, leur système de fichiers, leur occupation et leur capacité.
+- Le parcours successif évite de solliciter tous les supports simultanément. Les racines identiques ou imbriquées sont dédupliquées.
+- L’explorateur propose recherche, classement par taille/date/nom, filtres, fichiers cachés et navigation par dossier.
+- Les liens, jonctions, points de réanalyse, fichiers cloud concernés, corbeilles et éléments inaccessibles sont ignorés et signalés. Aucun contournement des permissions ni déverrouillage de volume.
+- La vue Développement indique les projets et dépendances préservés, sans parcourir leur contenu. Les anciens journaux de WampServer restent analysables.
+
+Les tailles inventoriées sont **logiques**. Les éléments exclus, la compression et l’espace réservé par Windows expliquent les écarts avec l’occupation physique. **Aucun plafond programmé de fichiers ou de dossiers n’arrête l’analyse.** L’inventaire, la file des dossiers et les totaux sont traités par lots dans un index SQLite temporaire local, avec cache mémoire limité à 8 Mio. L’espace disponible pour cet index, les permissions et le matériel restent des contraintes réelles ; une erreur ou une interruption est signalée.
+
+Les dossiers Windows, programmes installés, sources WampServer, dépendances et dossiers sensibles sont exclus avant d’en parcourir le contenu. Les fichiers système, exécutables et bases protégées ne sont pas proposés dans l’inventaire. La page **Zones préservées** explique ces exclusions. Les temporaires Windows reconnus restent analysables directement, sans parcourir le reste de Windows. Leur accès dépend toujours de leurs permissions. Les volumes exclus ne sont pas estimés.
+
+Le parcours peut être **mis en pause, repris ou arrêté**. L’explorateur pagine les dossiers pour atteindre les sous-dossiers au-delà des 200 premières entrées.
+
+## Nettoyage et Corbeille
+
+| Candidats | Règle |
+| --- | --- |
+| Anciens fichiers temporaires | TEMP, TMP, Windows/Temp ; non modifiés depuis 48 h |
+| Caches de développement | pip, npm `_cacache`, uv sous LocalAppData ; non modifiés depuis 7 jours |
+| Journaux WampServer | fichiers `.log` dans `wamp*/logs` ; non modifiés depuis 7 jours |
+
+Un candidat n’est pas forcément inutile. Fermez les applications concernées et examinez les chemins. La sélection est manuelle, limitée à 500 fichiers par opération. Aucun dossier n’est supprimé.
+
+La **Corbeille** est le choix par défaut pour les fichiers personnels : saisissez **CORBEILLE** après l’aperçu. L’espace reste occupé jusqu’à la vidange. Si Windows ne peut pas recycler un fichier, il peut afficher son avertissement de suppression définitive : annulez si vous souhaitez conserver la restauration.
+
+La **suppression définitive** est réservée aux anciens caches reconnus, après aperçu et saisie **SUPPRIMER**. Les fichiers modifiés, remplacés ou utilisés sont ignorés. Sous Windows, le moteur vérifie et supprime le fichier exact par handle, sans forcer les accès.
+
+La **vidange de Corbeille** dispose de son propre aperçu, exige **VIDER**, puis conserve la confirmation native Windows. Elle concerne les corbeilles accessibles du compte sur les volumes connectés. Une modification de taille ou de nombre depuis l’aperçu fait refuser la demande. Elle est irréversible ; aucun test de développement ne vide la Corbeille personnelle de l’utilisateur.
+
+Les exécutables, composants système, programmes installés, dossiers sensibles, bases de données et projets WampServer sont protégés par les règles de nettoyage. Les quarantaines et bases antivirus ne sont jamais proposées au nettoyage.
+
+## Doublons
+
+Recherche séparée et annulable, à partir de **1 Mio**, par taille puis **SHA-256 complet**. Aucun rapprochement sur le seul nom. Les liens physiques sont comptés une seule fois et exclus des suppressions. Aucune copie n’est automatiquement cochée ; sélectionner tout un groupe vérifié conserve une copie. Recalculez les groupes après nettoyage.
+
+## Performances et démarrage
+
+La page **Performances** lit les compteurs CPU et mémoire de Windows, les processus et leur mémoire de travail, les états déclarés des disques/volumes et, si accessible, le dernier événement de durée de démarrage. Le CPU d’un processus nécessite deux échantillons ; le premier est affiché comme non mesuré. L’état « Healthy » ne garantit pas l’absence de panne. Les températures, le débit réel et les indicateurs SMART détaillés ne sont pas mesurés.
+
+La page **Démarrage** lit les clés Run/RunOnce utilisateur et machine ainsi que les dossiers Démarrage. L’état déclaré est affiché quand il est disponible. Les tâches planifiées, services et applications packagées ne sont pas tous couverts. Le nom d’un programme ne prouve ni un consentement, ni une menace. Les changements réversibles se font via le lien vers les contrôles Windows ; Atlas ne supprime pas les entrées du registre.
+
+## Diagnostic et réparation Windows
+
+Chaque opération expose ses effets et sa commande, requiert un mot de confirmation, puis une demande **UAC Windows**. Seul un helper de maintenance limité est élevé, jamais le serveur web. Les tâches sont fixées dans une liste autorisée ; aucun endpoint ne permet d’exécuter une commande libre.
+
+| Action | Outil Windows |
+| --- | --- |
+| Vérifier les fichiers système | `sfc /verifyonly` |
+| Examiner l’image système | `DISM /Online /Cleanup-Image /ScanHealth` |
+| Vérifier un volume local ou amovible | `chkdsk X:` en lecture seule |
+| Optimiser un volume fixe | `defrag X: /O /U /V` ; Windows choisit l’optimisation selon le support |
+| Réparation automatique confirmée | `DISM /Online /Cleanup-Image /RestoreHealth`, puis `sfc /scannow` uniquement si DISM réussit |
+
+Les outils peuvent prendre du temps. N’interrompez pas une réparation en cours. Le journal et les codes de sortie sont affichés ; une exécution terminée ne prouve pas que tout a été réparé. DISM peut contacter Windows Update. Branchez la machine sur secteur, sauvegardez vos données et installez les mises à jour avant une réparation. Un redémarrage demandé reste une action manuelle. Aucun CHKDSK `/f`, `/r`, démontage forcé ni redémarrage automatique.
+
+Une panne matérielle, une usure de disque ou une insuffisance de RAM ne sont pas réparées par un nettoyage logiciel. Aucun score de santé inventé, « boost » de RAM, nettoyage de registre ou arrêt forcé de processus.
+
+Références : [Microsoft — DISM et SFC](https://support.microsoft.com/en-us/windows/experience/backup-recovery/using-system-file-checker-in-windows), [optimisation adaptée au support](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/defrag), [CHKDSK](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/chkdsk).
+
+## Antivirus
+
+La page **Sécurité & antivirus** lit les produits enregistrés dans Windows, l’état Defender disponible et son historique de détections. Un historique vide n’est pas une preuve d’absence de menace. Un autre antivirus peut rendre certaines données Defender indisponibles.
+
+Une **analyse rapide Defender** peut être demandée après confirmation **ANALYSER** et autorisation Windows. Defender peut mettre en quarantaine ou supprimer les menaces selon ses règles. Atlas ne désactive aucune protection et ne restaure aucune menace. La suppression ou restauration de quarantaine reste une fonction propre à l’antivirus, accessible dans son interface.
+
+Référence : [Microsoft — Start-MpScan](https://learn.microsoft.com/en-us/powershell/module/defender/start-mpscan).
+
+## Apparence, rapports et confidentialité
+
+Thème clair sobre par défaut, thème sombre, caractères agrandis, mode confort et réduction des animations. Les préférences sont enregistrées dans `.atlas/preferences.json` et survivent aux changements de port.
+
+L’actualisation automatique peut être activée toutes les 5/15/30/60 minutes, uniquement pendant que l’interface est visible, ouverte, au repos, sans sélection ni confirmation. Elle reprend les racines de la dernière analyse. Aucun nettoyage ou réparation automatique sans confirmation. Ce n’est ni un service Windows ni une tâche planifiée.
+
+Export **JSON** : résumé, diagnostics de stockage, 200 plus gros fichiers, historique, mesures et opérations de maintenance de session. Export **CSV** : 200 plus gros fichiers. Les chemins locaux et noms de processus peuvent être présents : choisissez ce que vous partagez. L’inventaire utilise un index temporaire sur disque, nettoyé à la fermeture normale du moteur ; les journaux de maintenance restent sur disque dans `.atlas/jobs`.
+
+Aucune télémétrie ni envoi automatique de rapport. Les liens de contact et de produits ouvrent les services externes uniquement à votre initiative. Les réparations Windows et analyses antivirus peuvent utiliser leurs services habituels.
+
+## Mercy Technology
+
+Conception & développement : **Mercy Technology**.
+
+- Email : [mercytechcorp@gmail.com](mailto:mercytechcorp@gmail.com)
+- WhatsApp : [+243 895 999 082](https://wa.me/243895999082)
+- [Edu Manage Pro / Edu RDC](https://www.edurdc.com/) — gestion scolaire, portails et accès Android.
+- [JPCloud / JPBusiness Network Cloud](https://jpbusiness.online/store.php) — WifiZone, tickets, gestion et configuration MikroTik.
+
+Les descriptions de produits ont été vérifiées le **4 décembre 2026**. Tarifs et conditions restent sur les sites officiels. Le code et les contributions sont disponibles sur [GitHub](https://github.com/DieumerciMahamba/atlas-mercy-technology). Les demandes de soutien passent par vos contacts. Les composants tiers conservent leurs licences, détaillées dans `THIRD_PARTY_NOTICES.md`.
+
+## Développement et compilation
+
+```powershell
+python app.py
+python -m unittest discover -s tests -v
+node --check web/app.js
+node --check web/toolkit.js
+```
+
+Test d’interface facultatif : `python tests/check_ui.py` (Playwright et Edge requis). Il crée ses propres fichiers, vérifie les interactions et s’arrête avant toute réparation, analyse antivirus, vidange de Corbeille ou suppression personnelle. Les commandes de maintenance sont simulées dans les tests unitaires.
+
+Compilation portable :
+
+```powershell
+python -m pip install --target .atlas/build-tools -r requirements-build.txt
+python -S build_windows.py
+python scripts/bootstrap_inno.py
+python scripts/build_installer.py
+python tests/check_portable.py
+python tests/check_installer.py
+python tests/check_large_inventory.py --files 500010
+python scripts/package_release.py
+```
+
+`-S` isole la compilation des paquets globaux installés sur la machine. PyInstaller est utilisé uniquement à la compilation. Le moteur et l’interface n’utilisent pas de CDN.
+
+L’installateur est construit avec Inno Setup 7.1.1, téléchargé depuis la distribution officielle et vérifié par SHA-256. Le compilateur est préparé en mode portable dans `.atlas/tools`.
+
+Les workflows GitHub exécutent les tests Windows sur les modifications et construisent les distributions à la publication d’un tag de version. Voir `CONTRIBUTING.md` pour contribuer et `SECURITY.md` pour signaler une vulnérabilité.

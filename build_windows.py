@@ -1,0 +1,30 @@
+"""Build a portable Windows executable using a local PyInstaller install.
+
+python -m pip install --target .atlas/build-tools -r requirements-build.txt
+python -S build_windows.py
+"""
+from pathlib import Path
+import shutil
+import sys
+
+root = Path(__file__).resolve().parent
+sys.path.insert(0, str(root / ".atlas" / "build-tools"))
+
+import PyInstaller.__main__
+
+PyInstaller.__main__.run([
+    str(root / "app.py"),
+    "--onedir", "--windowed", "--name=Atlas", "--noconfirm", "--noupx",
+    "--distpath="+str(root / "dist"),
+    "--workpath="+str(root / ".atlas" / "build"),
+    "--specpath="+str(root / ".atlas"),
+    "--add-data="+str(root / "web")+":web",
+    "--add-data="+str(root / "LICENSE")+":licenses",
+    "--add-data="+str(root / "THIRD_PARTY_NOTICES.md")+":licenses",
+    "--add-data="+str(Path(sys.base_prefix) / "LICENSE.txt")+":licenses/python",
+    "--icon="+str(root / "assets" / "atlas.ico"),
+    "--hidden-import=tkinter", "--hidden-import=tkinter.filedialog",
+])
+for filename in ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
+    shutil.copy2(root/filename, root/"dist"/"Atlas"/filename)
+print("Exécutable prêt :", root / "dist" / "Atlas" / "Atlas.exe")

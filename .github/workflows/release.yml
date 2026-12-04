@@ -1,0 +1,75 @@
+name: Publication Windows
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Version a publier (par exemple v2.1.0)
+        required: true
+        default: v2.1.0
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Verifier la version
+        run: python -c "from atlas import __version__; import os; assert os.environ['RELEASE_TAG']=='v'+__version__, 'Tag et version incoherents'"
+      - name: Tests unitaires et JavaScript
+        run: |
+          python -m unittest discover -s tests -v
+          node --check web/app.js
+          node --check web/toolkit.js
+      - name: Installer les outils de compilation dans le workspace
+        run: |
+          python -m pip install --disable-pip-version-check --target .atlas/build-tools -r requirements-build.txt
+          python scripts/bootstrap_inno.py
+      - name: Construire l'application et l'installateur
+        run: |
+          python -S build_windows.py
+          python scripts/build_installer.py
+      - name: Tester l'executable embarque et l'installation
+        run: |
+          python tests/check_portable.py
+          python tests/check_large_inventory.py --files 500010
+          python tests/check_installer.py
+      - name: Preparer les archives et empreintes
+        run: python scripts/package_release.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Atlas-Windows-${{ env.RELEASE_TAG }}
+          path: |
+            dist/Atlas-Setup-*.exe
+            dist/Atlas-*-Windows-x64.zip
+            dist/Atlas-*-Source.zip
+            dist/SHA256SUMS.txt
+      - name: Publier la Release GitHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $env:RELEASE_TAG --verify-tag --repo $env:GITHUB_REPOSITORY --title "Atlas $version - Mercy Technology" --notes-file "docs/releases/$($env:RELEASE_TAG).md"
+            if ($LASTEXITCODE -ne 0) { throw 'Creation de Release impossible' }
+          }
+          gh release upload $env:RELEASE_TAG "dist/Atlas-Setup-$version-x64.exe" "dist/Atlas-$version-Windows-x64.zip" "dist/Atlas-$version-Source.zip" dist/SHA256SUMS.txt --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Publication des fichiers impossible' }

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Atlas — Mercy Technology</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/modern.css">
+  <script defer src="/toolkit.js"></script>
+  <script defer src="/app.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="sidebar">
+    <a class="brand" href="#overview" aria-label="Atlas, vue d’ensemble"><img src="/icon.svg" alt="" width="36" height="36"><span>atlas<span class="brand-dot">.</span></span><small>LOCAL</small></a>
+    <div class="workspace-label">MERCY TECHNOLOGY</div>
+    <button class="workspace" id="workspace-button"><span class="workspace-icon" data-icon="monitor"></span><span>Ce PC<small id="machine-label">Stockage Windows</small></span><span data-icon="chevron-down" class="small-icon"></span></button>
+    <div class="nav-label">EXPLORER</div>
+    <nav aria-label="Navigation principale">
+      <button class="nav-item active" data-page="overview"><span data-icon="dashboard"></span>Vue d’ensemble</button>
+      <button class="nav-item" data-page="explorer"><span data-icon="folder"></span>Explorateur<span class="nav-count" id="files-badge"></span></button>
+      <button class="nav-item" data-page="cleanup"><span data-icon="sparkles"></span>Nettoyage<span class="badge-dot" id="clean-dot" hidden></span></button>
+      <button class="nav-item" data-page="duplicates"><span data-icon="copy"></span>Doublons</button>
+      <button class="nav-item" data-page="exclusions"><span data-icon="lock"></span>Zones préservées</button>
+      <button class="nav-item" data-page="devices"><span data-icon="drive"></span>Disques & périphériques</button>
+    </nav>
+    <div class="nav-label second-label">BOÎTE À OUTILS</div>
+    <nav aria-label="Outils">
+      <button class="nav-item" data-page="performance"><span data-icon="chart"></span>Performances</button>
+      <button class="nav-item" data-page="startup"><span data-icon="power"></span>Démarrage</button>
+      <button class="nav-item" data-page="security"><span data-icon="shield"></span>Sécurité & antivirus</button>
+      <button class="nav-item" data-page="maintenance"><span data-icon="settings"></span>Diagnostic & réparation</button>
+      <button class="nav-item" data-page="developer"><span data-icon="code"></span>Développement</button>
+      <button class="nav-item" data-page="history"><span data-icon="history"></span>Historique</button>
+      <button class="nav-item" data-page="settings"><span data-icon="settings"></span>Préférences</button>
+      <button class="nav-item" data-page="about"><span data-icon="user"></span>Mercy Technology</button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-drive"><div><span data-icon="drive"></span><b id="side-drive-label">Disque local</b><span class="live-dot"></span></div><div class="mini-track"><span id="side-drive-bar"></span></div><p id="side-drive-text">Lecture du stockage…</p></div>
+      <button class="privacy-button" id="privacy-button"><span data-icon="shield"></span><span>Vos fichiers restent ici<small>100 % local · sans compte</small></span><span data-icon="arrow-up-right"></span></button>
+      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v2.1</small></button>
+    </div>
+  </aside>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="breadcrumb"><button id="menu-button" class="icon-button mobile-only" aria-label="Ouvrir le menu"><span data-icon="menu"></span></button><span data-icon="monitor"></span><span>Ce PC</span><span class="crumb-slash">/</span><b id="breadcrumb-page">Vue d’ensemble</b></div>
+      <div class="topbar-actions"><span class="local-status"><i></i>Moteur local actif</span><button class="icon-button" id="help-button" aria-label="Aide"><span data-icon="help"></span></button><span class="avatar" id="avatar">P</span></div>
+    </header>
+    <main id="main" tabindex="-1"></main>
+    <footer><span><i></i>LOCAL · OPEN SOURCE</span><button data-page="about">Conçu par Mercy Technology</button><button id="footer-help">Comprendre les résultats <span data-icon="arrow-up-right"></span></button></footer>
+  </div>
+  <div class="selection-bar" id="selection-bar" hidden><span class="selection-icon" data-icon="check"></span><div><b id="selection-count"></b><small id="selection-size"></small></div><button class="text-button" id="clear-selection">Désélectionner</button><button class="button primary" id="review-selection"><span data-icon="trash"></span>Examiner la sélection</button></div>
+  <dialog id="modal" aria-labelledby="modal-title"><div id="modal-content"></div></dialog>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+</body>
+</html>

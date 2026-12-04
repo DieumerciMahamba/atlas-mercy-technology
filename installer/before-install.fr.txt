@@ -1,0 +1,22 @@
+﻿ATLAS - MERCY TECHNOLOGY
+
+Analyse du stockage, nettoyage controle et maintenance Windows.
+
+Cette installation contient Python et toutes les dependances necessaires.
+Vous n'avez rien d'autre a installer pour utiliser Atlas.
+
+Atlas est installe pour votre compte Windows, sans ajout au demarrage.
+Un raccourci est cree dans le menu Demarrer. Le raccourci Bureau est facultatif.
+
+Les reparations et analyses antivirus restent des actions distinctes,
+avec confirmation et autorisation Windows. L'installation ne lance aucune
+reparation, suppression personnelle ou analyse antivirus.
+
+Vos preferences et journaux ne sont pas effaces lors des mises a niveau.
+La desinstallation retire le programme et conserve vos donnees locales.
+
+Code source et signalement de problemes :
+https://github.com/DieumerciMahamba/atlas-mercy-technology
+
+Contact : mercytechcorp@gmail.com
+WhatsApp : +243 895 999 082

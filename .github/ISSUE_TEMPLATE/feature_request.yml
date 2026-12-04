@@ -1,0 +1,16 @@
+name: Proposer une amélioration
+description: Une idée pour améliorer Atlas.
+title: "[Idée] "
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: Quel problème souhaitez-vous résoudre ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Quelle solution proposez-vous ?
+    validations:
+      required: true

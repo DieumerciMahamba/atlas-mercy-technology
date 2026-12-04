@@ -1,0 +1,8 @@
+__pycache__/
+*.py[cod]
+.atlas/
+test-results/
+.venv/
+dist/
+build/
+*.log

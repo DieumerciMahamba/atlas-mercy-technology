@@ -1,0 +1,33 @@
+name: Signaler un problème
+description: Un comportement inattendu dans Atlas.
+title: "[Problème] "
+body:
+  - type: markdown
+    attributes:
+      value: "Ne publiez pas de mots de passe, jetons, chemins confidentiels ou documents clients. Pour une vulnérabilité, consultez SECURITY.md."
+  - type: input
+    id: version
+    attributes:
+      label: Version Atlas
+      placeholder: "2.0.0"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Version de Windows
+      placeholder: Windows 11 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Étapes pour reproduire
+      description: Décrivez les actions effectuées, le résultat observé et le résultat attendu.
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Détails ou journaux expurgés
+      description: Retirez les chemins personnels, noms de clients et données sensibles.
