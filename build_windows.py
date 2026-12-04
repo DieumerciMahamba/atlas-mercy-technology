@@ -13,12 +13,19 @@ sys.path.insert(0, str(root / ".atlas" / "build-tools"))
 import PyInstaller.__main__
 
 PyInstaller.__main__.run([
+    str(root/'scripts/update_helper.py'),'--onefile','--windowed','--name=AtlasUpdater','--noconfirm','--noupx',
+    '--distpath='+str(root/'.atlas/helper-dist'),'--workpath='+str(root/'.atlas/helper-build'),'--specpath='+str(root/'.atlas'),
+    '--paths='+str(root),'--add-data='+str(root/'atlas/update-public-key.json')+':atlas',
+])
+PyInstaller.__main__.run([
     str(root / "app.py"),
     "--onedir", "--windowed", "--name=Atlas", "--noconfirm", "--noupx",
     "--distpath="+str(root / "dist"),
     "--workpath="+str(root / ".atlas" / "build"),
     "--specpath="+str(root / ".atlas"),
     "--add-data="+str(root / "web")+":web",
+    "--add-data="+str(root / "atlas/update-public-key.json")+":atlas",
+    "--add-data="+str(root / ".atlas/helper-dist/AtlasUpdater.exe")+":.",
     "--add-data="+str(root / "LICENSE")+":licenses",
     "--add-data="+str(root / "THIRD_PARTY_NOTICES.md")+":licenses",
     "--add-data="+str(Path(sys.base_prefix) / "LICENSE.txt")+":licenses/python",

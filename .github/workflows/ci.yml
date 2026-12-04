@@ -20,5 +20,7 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Verifier JavaScript
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           node --check web/app.js
           node --check web/toolkit.js
+          node --check web/operations.js

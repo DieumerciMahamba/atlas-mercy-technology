@@ -128,23 +128,23 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(self.engine.snapshot()["files"], 1)
         self.assertEqual(self.engine.state["root"], os.path.realpath(self.tmp.name))
 
-    def test_permanent_only_cache_and_single_use_confirmation(self):
+    def test_permanent_personal_files_and_single_use_confirmation(self):
         p = self.make("personal.txt")
         cache = self.make("Temp/old.tmp", b"cache", age=3)
         rows = self.scan()
         plan = self.engine.preview([r["id"] for r in rows], "permanent")
-        self.assertEqual(plan["count"], 1)
-        self.assertEqual(len(plan["rejected"]), 1)
+        self.assertEqual(plan["count"], 2)
+        self.assertEqual(len(plan["rejected"]), 0)
         with self.assertRaises(ValueError):
             self.engine.commit(plan["token"], "yes")
         self.assertTrue(cache.exists())
         plan = self.engine.preview([r["id"] for r in rows], "permanent")
         result = self.engine.commit(plan["token"], "SUPPRIMER")
-        self.assertEqual(result["count"], 1, result)
-        self.assertEqual(result["bytes"], 5)
+        self.assertEqual(result["count"], 2, result)
+        self.assertEqual(result["bytes"], 9)
         self.assertFalse(cache.exists())
-        self.assertTrue(p.exists())
-        self.assertEqual(self.engine.snapshot()["bytes"], 4)
+        self.assertFalse(p.exists())
+        self.assertEqual(self.engine.snapshot()["bytes"], 0)
         with self.assertRaises(ValueError):
             self.engine.commit(plan["token"], "SUPPRIMER")
 

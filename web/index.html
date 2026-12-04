@@ -8,7 +8,9 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/modern.css">
+  <link rel="stylesheet" href="/motion.css">
   <script defer src="/toolkit.js"></script>
+  <script defer src="/operations.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -21,6 +23,7 @@
       <button class="nav-item active" data-page="overview"><span data-icon="dashboard"></span>Vue d’ensemble</button>
       <button class="nav-item" data-page="explorer"><span data-icon="folder"></span>Explorateur<span class="nav-count" id="files-badge"></span></button>
       <button class="nav-item" data-page="cleanup"><span data-icon="sparkles"></span>Nettoyage<span class="badge-dot" id="clean-dot" hidden></span></button>
+      <button class="nav-item" data-page="recycle"><span data-icon="trash"></span>Corbeille</button>
       <button class="nav-item" data-page="duplicates"><span data-icon="copy"></span>Doublons</button>
       <button class="nav-item" data-page="exclusions"><span data-icon="lock"></span>Zones préservées</button>
       <button class="nav-item" data-page="devices"><span data-icon="drive"></span>Disques & périphériques</button>
@@ -34,12 +37,13 @@
       <button class="nav-item" data-page="developer"><span data-icon="code"></span>Développement</button>
       <button class="nav-item" data-page="history"><span data-icon="history"></span>Historique</button>
       <button class="nav-item" data-page="settings"><span data-icon="settings"></span>Préférences</button>
+      <button class="nav-item" data-page="updates"><span data-icon="refresh"></span>Mises à jour</button>
       <button class="nav-item" data-page="about"><span data-icon="user"></span>Mercy Technology</button>
     </nav>
     <div class="sidebar-bottom">
       <div class="sidebar-drive"><div><span data-icon="drive"></span><b id="side-drive-label">Disque local</b><span class="live-dot"></span></div><div class="mini-track"><span id="side-drive-bar"></span></div><p id="side-drive-text">Lecture du stockage…</p></div>
-      <button class="privacy-button" id="privacy-button"><span data-icon="shield"></span><span>Vos fichiers restent ici<small>100 % local · sans compte</small></span><span data-icon="arrow-up-right"></span></button>
-      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v2.1</small></button>
+      <button class="privacy-button" id="privacy-button"><span data-icon="shield"></span><span>Vos fichiers restent ici<small>Fichiers locaux · sans compte</small></span><span data-icon="arrow-up-right"></span></button>
+      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v2.2</small></button>
     </div>
   </aside>
   <div class="app-shell">

@@ -36,8 +36,8 @@ try:
         request=Request(origin+'/api/'+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
         with urlopen(request,timeout=10) as response: return json.load(response)
     system=api('system')
-    assert system['version']=='2.1.0'
-    for file in ['index.html','style.css','modern.css','app.js','toolkit.js']:
+    assert system['version']=='2.2.0'
+    for file in ['index.html','style.css','modern.css','motion.css','app.js','toolkit.js','operations.js']:
         with urlopen(origin+'/'+file,timeout=10) as r: content=r.read()
         assert hashlib.sha256(content).digest()==hashlib.sha256((root/'web'/file).read_bytes()).digest(),file
     with tempfile.TemporaryDirectory(prefix='atlas-portable-') as tmp:

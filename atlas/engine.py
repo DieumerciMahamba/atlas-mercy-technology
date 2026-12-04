@@ -503,7 +503,7 @@ class Inventory:
             if is_link(os.lstat(p)):
                 raise ValueError("Un lien ou une jonction a remplacé le chemin.")
         st = os.stat(path, follow_symlinks=False)
-        if not stat.S_ISREG(st.st_mode) or st.st_size != row["size"] or st.st_mtime_ns != row["mtime_ns"] or str(st.st_ino) != row["ino"] or str(st.st_dev) != row["dev"] or st.st_nlink > 1:
+        if not stat.S_ISREG(st.st_mode) or getattr(st,"st_file_attributes",0) & 4 or st.st_size != row["size"] or st.st_mtime_ns != row["mtime_ns"] or str(st.st_ino) != row["ino"] or str(st.st_dev) != row["dev"] or st.st_nlink > 1:
             raise ValueError("Fichier modifié ou remplacé depuis l’analyse. Relancez l’analyse.")
         return st
 
@@ -565,8 +565,6 @@ class Inventory:
                     reason = self.policy.protected_reason(row["path"], kind)
                     if reason:
                         raise ValueError(reason)
-                    if mode == "permanent" and not kind:
-                        raise ValueError("La suppression définitive est réservée aux anciens caches et fichiers temporaires reconnus.")
                     accepted.append(row)
                 except (OSError, ValueError) as exc:
                     rejected.append({"name": row["name"], "reason": str(exc)})
@@ -604,7 +602,7 @@ class Inventory:
                     self._validated(row)
                     kind = self.policy.cleanup_kind(row["path"], row["mtime"])
                     reason = self.policy.protected_reason(row["path"], kind)
-                    if reason or (plan["mode"] == "permanent" and not kind):
+                    if reason:
                         raise ValueError(reason or "Ce fichier n’est plus admissible au nettoyage.")
                     if plan["mode"] == "permanent":
                         delete_exact(row)

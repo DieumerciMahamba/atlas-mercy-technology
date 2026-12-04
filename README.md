@@ -6,7 +6,7 @@ Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrô
 
 ## Lancer l’application
 
-Téléchargez **Atlas-Setup-2.1.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation et n’ajoute pas Atlas au démarrage de Windows.
+Téléchargez **Atlas-Setup-2.2.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation et n’ajoute pas Atlas au démarrage de Windows.
 
 La désinstallation se fait depuis les applications Windows. Les mises à niveau conservent vos préférences et journaux. Une réparation en cours bloque la mise à niveau et la désinstallation jusqu’à sa fin ; aucun processus n’est arrêté de force.
 
@@ -45,7 +45,7 @@ Un candidat n’est pas forcément inutile. Fermez les applications concernées 
 
 La **Corbeille** est le choix par défaut pour les fichiers personnels : saisissez **CORBEILLE** après l’aperçu. L’espace reste occupé jusqu’à la vidange. Si Windows ne peut pas recycler un fichier, il peut afficher son avertissement de suppression définitive : annulez si vous souhaitez conserver la restauration.
 
-La **suppression définitive** est réservée aux anciens caches reconnus, après aperçu et saisie **SUPPRIMER**. Les fichiers modifiés, remplacés ou utilisés sont ignorés. Sous Windows, le moteur vérifie et supprime le fichier exact par handle, sans forcer les accès.
+La **suppression définitive** est disponible pour les fichiers personnels sélectionnés non protégés, après aperçu et saisie **SUPPRIMER**. Elle est irréversible. Les fichiers système, bases et dossiers sensibles restent exclus. Les fichiers modifiés, remplacés ou utilisés sont ignorés. Sous Windows, le moteur vérifie et supprime le fichier exact par handle, sans forcer les accès.
 
 La **vidange de Corbeille** dispose de son propre aperçu, exige **VIDER**, puis conserve la confirmation native Windows. Elle concerne les corbeilles accessibles du compte sur les volumes connectés. Une modification de taille ou de nombre depuis l’aperçu fait refuser la demande. Elle est irréversible ; aucun test de développement ne vide la Corbeille personnelle de l’utilisateur.
 
@@ -91,11 +91,21 @@ Référence : [Microsoft — Start-MpScan](https://learn.microsoft.com/en-us/pow
 
 Thème clair sobre par défaut, thème sombre, caractères agrandis, mode confort et réduction des animations. Les préférences sont enregistrées dans `.atlas/preferences.json` et survivent aux changements de port.
 
-L’actualisation automatique peut être activée toutes les 5/15/30/60 minutes, uniquement pendant que l’interface est visible, ouverte, au repos, sans sélection ni confirmation. Elle reprend les racines de la dernière analyse. Aucun nettoyage ou réparation automatique sans confirmation. Ce n’est ni un service Windows ni une tâche planifiée.
+L’actualisation automatique peut être activée toutes les 5/15/30/60 minutes, uniquement pendant que l’interface est visible, ouverte, au repos, sans sélection ni confirmation. Elle reprend les racines de la dernière analyse. Aucun nettoyage ou réparation automatique sans confirmation. Les mises à jour du logiciel disposent de leur propre automatisme décrit ci-dessous. Ce n’est ni un service Windows ni une tâche planifiée.
 
 Export **JSON** : résumé, diagnostics de stockage, 200 plus gros fichiers, historique, mesures et opérations de maintenance de session. Export **CSV** : 200 plus gros fichiers. Les chemins locaux et noms de processus peuvent être présents : choisissez ce que vous partagez. L’inventaire utilise un index temporaire sur disque, nettoyé à la fermeture normale du moteur ; les journaux de maintenance restent sur disque dans `.atlas/jobs`.
 
-Aucune télémétrie ni envoi automatique de rapport. Les liens de contact et de produits ouvrent les services externes uniquement à votre initiative. Les réparations Windows et analyses antivirus peuvent utiliser leurs services habituels.
+Aucune télémétrie ni envoi automatique de rapport. Le canal OTA contacte GitHub pour rechercher et télécharger les mises à jour ; il n’envoie aucun inventaire de fichiers. Les liens de contact et de produits ouvrent les services externes uniquement à votre initiative. Les réparations Windows et analyses antivirus peuvent utiliser leurs services habituels.
+
+## Mises à jour automatiques
+
+La version 2.2 introduit les mises à jour OTA. Elles sont vérifiées au démarrage et toutes les six heures pendant que le moteur reste ouvert. Une version stable plus récente est téléchargée automatiquement, puis installée silencieusement après 45 secondes d’inactivité. Les analyses, nettoyages, réparations, sélections et confirmations font attendre l’installation. Atlas annonce le redémarrage, conserve vos préférences et rouvre l’application. Aucun redémarrage de Windows n’est forcé.
+
+Le manifeste RSA/SHA-256 signé et l’empreinte de l’installateur sont vérifiés avant l’application. Les clients ne contiennent que la clé publique ; la clé privée de publication est conservée dans le secret GitHub Actions autorisé. La page **Mises à jour** permet de vérifier, de reporter l’installation ou de désactiver l’automatisme. Le moteur doit être ouvert ; Atlas ne s’ajoute pas au démarrage de Windows.
+
+La signature OTA est distincte de la signature Authenticode reconnue par Windows. Le certificat public Mercy Technology reste en attente ; les premières distributions demeurent non signées au sens Authenticode. Aucun certificat auto-signé n’est présenté comme une identité publique validée. La chaîne est prête à recevoir ultérieurement un certificat valide.
+
+Voir [le fonctionnement et la sécurité OTA](docs/OTA.md). La version 2.1 doit être mise à niveau une première fois pour recevoir automatiquement les versions suivantes.
 
 ## Mercy Technology
 

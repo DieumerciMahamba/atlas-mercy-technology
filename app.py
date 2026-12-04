@@ -24,11 +24,12 @@ from atlas import __version__
 from atlas.diagnostics import Performance, startup_items
 from atlas.maintenance import Maintenance, run_job
 from atlas.security import Security, RecycleBin
+from atlas.updater import Updater
 
 WEB_ROOT = Path(getattr(sys, "_MEIPASS", APP_ROOT)) / "web"
 
 
-DEFAULT_PREFS = {"interval": 0, "reducedMotion": False, "autoStart": False, "lastRoot": "", "lastRoots": [], "theme": "light", "textSize": "normal"}
+DEFAULT_PREFS = {"interval": 0, "reducedMotion": False, "autoStart": False, "lastRoot": "", "lastRoots": [], "theme": "light", "textSize": "normal", "autoUpdate": True}
 
 
 class AtlasServer(ThreadingHTTPServer):
@@ -40,6 +41,7 @@ class AtlasServer(ThreadingHTTPServer):
         self.token = secrets.token_urlsafe(32)
         self.picker_lock = threading.Lock()
         self.settings_lock = threading.Lock()
+        self.operation_lock = threading.RLock()
         self.config_path = Path(config_path) if config_path else APP_ROOT / ".atlas" / "preferences.json"
         self.settings = dict(DEFAULT_PREFS)
         self.performance = Performance()
@@ -52,6 +54,10 @@ class AtlasServer(ThreadingHTTPServer):
             pass
         super().__init__(address, Handler)
         self.origin = f"http://127.0.0.1:{self.server_port}"
+        self.updater = Updater(self.config_path.parent,lambda:dict(self.settings),self.idle_for_update,self.shutdown,operation_lock=self.operation_lock)
+
+    def idle_for_update(self):
+        return not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active']
 
     def update_settings(self, data, persist=True):
         if not isinstance(data, dict):
@@ -63,7 +69,7 @@ class AtlasServer(ThreadingHTTPServer):
             value = data[key]
             if key == "interval" and (type(value) is not int or value not in {0, 5, 15, 30, 60}):
                 raise ValueError("Fréquence d’analyse invalide.")
-            if key in {"reducedMotion", "autoStart"} and type(value) is not bool:
+            if key in {"reducedMotion", "autoStart", "autoUpdate"} and type(value) is not bool:
                 raise ValueError("Préférence invalide.")
             if key == "lastRoot" and (not isinstance(value, str) or len(value) > 32760 or "\x00" in value):
                 raise ValueError("Chemin de préférence invalide.")
@@ -118,7 +124,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != self.server.origin.removeprefix("http://"):
             return self.respond({"error": "Hôte non autorisé."}, 403)
         if not path.startswith("/api/"):
-            files = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/toolkit.js": "toolkit.js", "/style.css": "style.css", "/modern.css": "modern.css", "/icon.svg": "icon.svg"}
+            files = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/toolkit.js": "toolkit.js", "/style.css": "style.css", "/modern.css": "modern.css", "/operations.js": "operations.js", "/motion.css": "motion.css", "/icon.svg": "icon.svg"}
             if path not in files:
                 return self.respond({"error": "Page introuvable."}, 404)
             target = WEB_ROOT / files[path]
@@ -161,6 +167,8 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.security.snapshot()
             elif path == "/api/recycle-bin":
                 data = self.server.recycle_bin.snapshot()
+            elif path == "/api/updates":
+                data = self.server.updater.snapshot()
             elif path == "/api/report":
                 with engine.lock:
                     data = {"application": "Atlas", "publisher": "Mercy Technology", "version": __version__, "exported_at": time.time(), "storage": drives(), "scan": engine.snapshot(), "largest_files": engine.files({"limit": "200"})["items"], "history": list(engine.history), "performance": self.server.performance.snapshot(), "maintenance": self.server.maintenance.snapshot()}
@@ -188,6 +196,10 @@ class Handler(BaseHTTPRequestHandler):
         return quick
 
     def do_POST(self):
+        with self.server.operation_lock:
+            self._post()
+
+    def _post(self):
         if not self.authorized():
             return self.respond({"error": "Requête non autorisée."}, 403)
         try:
@@ -199,6 +211,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError("Objet JSON attendu.")
             engine = self.server.engine
             path = urlsplit(self.path).path
+            if self.server.updater.data['status']=='installing':
+                raise ValueError('Mise à jour en cours. Atlas va redémarrer.')
             if path in {"/api/scan", "/api/cleanup/commit", "/api/duplicates/start"} and self.server.maintenance.snapshot()["active"]:
                 raise ValueError("Attendez la fin de la maintenance Windows.")
             if path == "/api/scan":
@@ -262,6 +276,19 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Outil Windows non disponible.")
                 os.startfile(target)
                 result = {"ok": True}
+            elif path == "/api/recycle-bin/open":
+                if os.name!='nt':raise ValueError('Fonction Windows uniquement.')
+                subprocess.Popen(['explorer.exe','shell:RecycleBinFolder'],shell=False)
+                result={'ok':True}
+            elif path == "/api/updates/check":
+                result=self.server.updater.check()
+            elif path == "/api/updates/defer":
+                result=self.server.updater.defer()
+            elif path == "/api/updates/install":
+                result=self.server.updater.try_install(manual=True)
+            elif path == "/api/updates/activity":
+                self.server.updater.activity(data.get('busy',False),data.get('idle_seconds',0))
+                result={'ok':True}
             elif path == "/api/recycle-bin/preview":
                 result = self.server.recycle_bin.preview()
             elif path == "/api/recycle-bin/empty":
@@ -453,11 +480,13 @@ def main():
             print(url, flush=True)
         if not args.no_browser:
             open_app(url)
+            if getattr(sys,'frozen',False):server.updater.start_scheduler()
         server.serve_forever(poll_interval=.4)
     except KeyboardInterrupt:
         pass
     finally:
         if server:
+            server.updater.stop_event.set()
             server.engine.cancel.set()
             server.engine.dup_cancel.set()
             server.server_close()

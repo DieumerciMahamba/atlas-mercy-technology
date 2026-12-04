@@ -21,12 +21,14 @@ with zipfile.ZipFile(binary_zip,"w",zipfile.ZIP_DEFLATED,compresslevel=6) as arc
 with zipfile.ZipFile(source_zip,"w",zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
     files=[root/name for name in ('.gitignore','.gitattributes','app.py','build_windows.py','requirements-build.txt','Lancer Atlas.cmd','README.md','LICENSE','THIRD_PARTY_NOTICES.md','CONTRIBUTING.md','SECURITY.md')]
     for directory in ('atlas','web','assets','tests','scripts','installer','docs','.github'):
-        files.extend(path for path in (root/directory).rglob('*') if path.is_file() and '__pycache__' not in path.parts and path.suffix in {'.py','.js','.css','.html','.svg','.ico','.iss','.txt','.md','.yml','.yaml'})
+        files.extend(path for path in (root/directory).rglob('*') if path.is_file() and '__pycache__' not in path.parts and path.suffix in {'.py','.js','.css','.html','.svg','.ico','.iss','.txt','.md','.yml','.yaml','.json','.ps1'})
     for path in files:
         archive.write(path,Path('Atlas-source')/path.relative_to(root))
 artifacts=[binary_zip,source_zip]
 setup=root/'dist'/f'Atlas-Setup-{__version__}-x64.exe'
 if setup.is_file(): artifacts.insert(0,setup)
+manifest=root/'dist/atlas-update.json'
+if manifest.is_file():artifacts.append(manifest)
 checksums=root/'dist'/'SHA256SUMS.txt'
 checksums.write_text(''.join(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name+'\n' for p in artifacts),encoding='ascii')
 print(json.dumps({'windows':str(binary_zip),'windows_bytes':binary_zip.stat().st_size,'source':str(source_zip),'source_bytes':source_zip.stat().st_size,'checksums':str(checksums)},ensure_ascii=True))
