@@ -25,3 +25,8 @@ La signature OTA protège le canal de mise à jour d’Atlas. Elle ne donne pas 
 La chaîne de publication peut utiliser un certificat valide via les secrets `ATLAS_AUTHENTICODE_PFX_BASE64` et `ATLAS_AUTHENTICODE_PFX_PASSWORD`. Le script `scripts/sign_authenticode.ps1` refuse un certificat auto-signé, signe les deux exécutables puis l’installateur et vérifie les signatures avant la création du manifeste OTA. Sans ces secrets, les binaires restent non signés au sens d’Authenticode et cette limite est annoncée.
 
 Même une signature publique valide ne garantit pas l’absence immédiate de tout avertissement SmartScreen : la réputation de l’éditeur se construit avec les distributions.
+
+
+## Préparation fiable depuis 4.0.1
+
+La phase de préparation réserve la mise à jour avant de lancer le helper et travaille en arrière-plan, avec un délai de démarrage de 120 secondes. La page Mises à jour indique cette activité et permet de la reporter. Un nonce associe la vérification du helper à la décision explicite du moteur ; sans accord, le helper ne lance aucun installateur. Un verrou Windows par installation empêche deux nouveaux helpers simultanés. Si le moteur initial ne quitte pas normalement, le helper ne lance ni installation ni seconde instance d’Atlas. Les versions antérieures peuvent nécessiter une mise à niveau via l’installateur vérifié si leur ancien helper dépasse son délai de démarrage.

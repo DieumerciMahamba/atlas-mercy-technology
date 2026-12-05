@@ -36,7 +36,7 @@ try:
         request=Request(origin+'/api/'+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
         with urlopen(request,timeout=10) as response: return json.load(response)
     system=api('system')
-    assert system['version']=='4.0.0'
+    assert system['version']=='4.0.1'
     components=api('quick-share/components')
     assert components['https'] and components['qr'] and not components['network_listener_started']
     for file in ['index.html','style.css','modern.css','motion.css','app.js','toolkit.js','operations.js','workbench.js','workbench.css','interaction.js','interaction.css','resilience.js','access.js','resilience.css','launch.css']:

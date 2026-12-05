@@ -22,7 +22,18 @@ class LaunchSplash:
         try:self.process=subprocess.Popen(command,creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)
         except OSError:pass
     def update(self,message,step,ready=False,reduced=None):
-        temporary=self.path.with_suffix('.tmp');temporary.write_text(json.dumps({'message':message,'step':step,'ready':ready,'reduced':self.reduced if reduced is None else reduced}),encoding='utf-8');os.replace(temporary,self.path)
+        temporary=self.path.with_name('status-'+secrets.token_hex(8)+'.tmp')
+        try:
+            temporary.write_text(json.dumps({'message':message,'step':step,'ready':ready,'reduced':self.reduced if reduced is None else reduced}),encoding='utf-8')
+            for attempt in range(8):
+                try:os.replace(temporary,self.path);return True
+                except PermissionError:
+                    if attempt==7:return False
+                    time.sleep(min(.01*2**attempt,.08))
+        except OSError:return False
+        finally:
+            try:temporary.unlink(missing_ok=True)
+            except OSError:pass
     def finish(self):
         self.update('Votre espace de travail est prêt',3,ready=True)
 

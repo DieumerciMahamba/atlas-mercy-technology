@@ -86,7 +86,7 @@ class AtlasServer(ThreadingHTTPServer):
         return self.idle_for_backup() and not self.backups.snapshot()['active'] and self.network.state['status']!='scanning'
 
     def idle_for_backup(self):
-        return (not hasattr(self,'updater') or self.updater.data['status']!='installing') and not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active'] and not self.transfers.snapshot()['active'] and not self.quickshare.snapshot()['active'] and self.quickshare.sender['status']!='sending' and not self.printing.snapshot()['active']
+        return (not hasattr(self,'updater') or self.updater.data['status'] not in {'preparing','installing'}) and not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active'] and not self.transfers.snapshot()['active'] and not self.quickshare.snapshot()['active'] and self.quickshare.sender['status']!='sending' and not self.printing.snapshot()['active']
 
     def server_close(self):
         self.network.cancel.set()
@@ -278,7 +278,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({"error": "Requête non autorisée."}, 403)
         try:
             if urlsplit(self.path).path=='/api/local-upload':
-                if self.server.updater.data['status']=='installing' or self.server.maintenance.snapshot()['active']:raise ValueError('Une opération Windows empêche le dépôt.')
+                if self.server.updater.data['status'] in {'preparing','installing'} or self.server.maintenance.snapshot()['active']:raise ValueError('Une opération Windows empêche le dépôt.')
                 if self.headers.get('Transfer-Encoding'):raise ValueError('Taille explicite requise.')
                 length=int(self.headers.get('Content-Length','-1'))
                 destination=base64.b64decode(self.headers.get('X-Atlas-Destination',''),validate=True).decode('utf-8')
@@ -294,6 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             if self.server.updater.data['status']=='installing':
                 raise ValueError('Mise à jour en cours. Atlas va redémarrer.')
+            if self.server.updater.data['status']=='preparing' and path not in {'/api/updates/activity','/api/updates/defer'}:
+                raise ValueError('Préparation de la mise à jour en cours. Patientez ou reportez-la dans Mises à jour.')
             if self.server.backups.snapshot()['active'] and path in {'/api/scan','/api/cleanup/commit','/api/duplicates/start','/api/maintenance/preview','/api/maintenance/launch','/api/transfers/prepare','/api/transfers/start','/api/quick-share/start','/api/quick-share/send','/api/memory/commit','/api/printing/launch'}:
                 raise ValueError('Terminez ou arrêtez la sauvegarde/synchronisation avant cette opération.')
             transfer_busy=self.server.transfers.snapshot()['active'] or self.server.quickshare.sender['status']=='sending' or self.server.printing.snapshot()['active']

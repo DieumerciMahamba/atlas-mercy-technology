@@ -5,13 +5,14 @@ import json
 import os
 import tempfile
 import time
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from types import SimpleNamespace
 
 from atlas.update_trust import canonical,verify_manifest,verify_installer,version_tuple,REPOSITORY
-from atlas.updater import Updater,apply_update
+from atlas.updater import Updater,apply_update,wait_install_decision
 
 TEST_KEY=json.loads((Path(__file__).with_name('fixtures')/'update-test-key.json').read_text())
 
@@ -96,7 +97,8 @@ class HelperTests(unittest.TestCase):
         directory=root/'.atlas/updates';directory.mkdir(parents=True)
         document=signed_document();installer=directory/document['payload']['filename'];installer.write_bytes(b'installer')
         (root/'Atlas.exe').write_bytes(b'placeholder')
-        job=root/'job.json';job.write_text(json.dumps({'app':str(root),'installer':str(installer),'manifest':document,'wait_pid':0,'result':str(directory/'last-result.json')}))
+        job=root/'job.json';job.write_text(json.dumps({'protocol':2,'nonce':'a'*48,'app':str(root),'installer':str(installer),'manifest':document,'wait_pid':0,'result':str(directory/'last-result.json')}))
+        (root/'decision.json').write_text(json.dumps({'nonce':'a'*48,'install':True}))
         return job
 
     def test_silent_install_and_restart_only_after_verified_payload(self):
@@ -116,3 +118,48 @@ class HelperTests(unittest.TestCase):
             with patch('winreg.OpenKey'),patch('winreg.QueryValueEx',side_effect=[(str(root),1),('Mercy Technology',1),('10.0.0',1)]),patch('atlas.updater.verify_manifest',side_effect=lambda doc:verify_manifest(doc,TEST_KEY)),patch('atlas.updater.subprocess.run') as run:
                 with self.assertRaises(ValueError):apply_update(job)
                 run.assert_not_called()
+
+    def test_cancelled_or_missing_commit_never_installs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve();job=self.job(root)
+            (root/'decision.json').write_text(json.dumps({'nonce':'a'*48,'install':False}))
+            with patch('winreg.OpenKey'),patch('winreg.QueryValueEx',side_effect=[(str(root),1),('Mercy Technology',1),('8.0.0',1)]),patch('atlas.updater.verify_manifest',side_effect=lambda doc:verify_manifest(doc,TEST_KEY)),patch('atlas.updater.subprocess.run') as run,patch('atlas.updater.subprocess.Popen') as launch:
+                apply_update(job);run.assert_not_called();launch.assert_not_called()
+            (root/'decision.json').unlink();self.assertFalse(wait_install_decision(job,'a'*48,timeout=.1))
+            (root/'decision.json').write_text(json.dumps({'nonce':'wrong','install':True}))
+            with self.assertRaises(ValueError):wait_install_decision(job,'a'*48)
+
+    def test_slow_helper_reserves_once_and_keeps_state_accessible(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp);(root/'unins000.exe').touch();started=threading.Event();release=threading.Event()
+            manager=Updater(root,lambda:{},lambda:True,lambda:None,app_root=root);manager.data['status']='ready'
+            def slow():started.set();release.wait(3)
+            with patch.object(manager,'_prepare_install',side_effect=slow) as prepare:
+                self.assertTrue(manager.try_install(manual=True)['ok']);self.assertTrue(started.wait(1))
+                self.assertEqual(manager.snapshot()['status'],'preparing');self.assertFalse(manager.try_install(manual=True)['ok'])
+                with self.assertRaises(ValueError):manager.check()
+                manager.defer();self.assertTrue(manager.prepare_cancel.is_set());release.set();manager.install_worker.join(2)
+                prepare.assert_called_once()
+
+    def test_parent_still_running_never_triggers_restart(self):
+        from unittest.mock import MagicMock
+        from atlas.updater import _apply_verified_update
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve();job_path=self.job(root);job=json.loads(job_path.read_text());kernel=MagicMock();kernel.OpenProcess.return_value=123;kernel.WaitForSingleObject.return_value=258
+            with patch('atlas.updater.verify_manifest',side_effect=lambda doc:verify_manifest(doc,TEST_KEY)),patch('atlas.updater.subprocess.run') as run,patch('atlas.updater.subprocess.Popen') as launch:
+                _apply_verified_update(job_path,job,root,'8.0.0',kernel);run.assert_not_called();launch.assert_not_called()
+            self.assertEqual(json.loads((root/'.atlas/updates/last-result.json').read_text())['status'],'error')
+
+    def test_second_helper_cannot_enter_same_installation(self):
+        import ctypes
+        from ctypes import wintypes
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp).resolve();job=self.job(root)
+            kernel=ctypes.WinDLL('kernel32',use_last_error=True);kernel.CreateMutexW.argtypes=[ctypes.c_void_p,wintypes.BOOL,wintypes.LPCWSTR];kernel.CreateMutexW.restype=wintypes.HANDLE;kernel.CloseHandle.argtypes=[wintypes.HANDLE]
+            lease=kernel.CreateMutexW(None,False,'Local\\AtlasOta-'+hashlib.sha256(str(root).casefold().encode()).hexdigest()[:32])
+            self.assertTrue(lease)
+            try:
+                with patch('winreg.OpenKey'),patch('winreg.QueryValueEx',side_effect=[(str(root),1),('Mercy Technology',1),('8.0.0',1)]),patch('atlas.updater.subprocess.run') as run:
+                    with self.assertRaisesRegex(ValueError,'déjà active'):apply_update(job)
+                    run.assert_not_called()
+            finally:kernel.CloseHandle(lease)

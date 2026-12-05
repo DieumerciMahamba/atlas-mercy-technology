@@ -6,9 +6,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Version a publier (par exemple v4.0.0)
+        description: Version a publier (par exemple v4.0.1)
         required: true
-        default: v4.0.0
+        default: v4.0.1
 
 permissions:
   contents: write

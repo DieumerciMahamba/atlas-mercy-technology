@@ -153,7 +153,17 @@ class ShareHandler(BaseHTTPRequestHandler):
             except OSError:pass
 
     def do_POST(self):
-        temporary=None;slot=False;reserved=0
+        temporary=None;slot=False;reserved=0;counted=False
+        def finish_upload():
+            nonlocal temporary,slot
+            if temporary:
+                try:temporary.unlink(missing_ok=True);temporary=None
+                except OSError:pass
+            if slot:
+                with self.server.manager.lock:
+                    self.session['reserved']-=reserved
+                    if counted:self.session['streams']-=1
+                self.server.slots.release();slot=False
         try:
             manager=self.server.manager;session=self.session
             if not self.origin_valid():return self.reply({'error':'Origine refusée.'},403)
@@ -220,7 +230,7 @@ class ShareHandler(BaseHTTPRequestHandler):
             slot=True
             with manager.lock:
                 if session['received_bytes']+session['reserved']+length>session['quota']:raise ValueError('Quota de réception atteint.')
-                session['reserved']+=length;reserved=length;session['streams']+=1
+                session['reserved']+=length;reserved=length;session['streams']+=1;counted=True
             destination=checked_path(session['destination'],write=True)
             if length+64*1024*1024>shutil.disk_usage(destination).free:raise ValueError('Espace libre insuffisant sur le PC.')
             temporary=destination/('.atlas-transfer-'+secrets.token_hex(16)+'.partial')
@@ -248,19 +258,14 @@ class ShareHandler(BaseHTTPRequestHandler):
             temporary=None
             with manager.lock:
                 session['received_bytes']+=length;session['files'].insert(0,{'name':target.name,'path':str(target),'size':length,'sha256':digest.hexdigest(),'received':time.time()});session['files']=session['files'][:100]
+            finish_upload()
             return self.reply({'ok':True,'name':target.name,'size':length,'sha256':digest.hexdigest()})
         except (OSError,ValueError,KeyError) as exc:
+            finish_upload()
             try:self.reply({'error':str(exc)},400)
             except OSError:pass
         finally:
-            if temporary:
-                try:temporary.unlink(missing_ok=True)
-                except OSError:pass
-            if slot:
-                with self.server.manager.lock:
-                    self.session['reserved']-=reserved
-                    if reserved or 'length' in locals() and length==0:self.session['streams']-=1
-                self.server.slots.release()
+            finish_upload()
 
 
 class ShareServer(ThreadingHTTPServer):

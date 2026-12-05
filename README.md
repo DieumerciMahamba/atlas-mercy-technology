@@ -6,7 +6,7 @@ Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrô
 
 ## Lancer l’application
 
-Téléchargez **Atlas-Setup-4.0.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation. Le démarrage avec Windows s'active séparément dans **Assistant en arrière-plan**.
+Téléchargez **Atlas-Setup-4.0.1-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation. Le démarrage avec Windows s'active séparément dans **Assistant en arrière-plan**.
 
 La désinstallation se fait depuis les applications Windows. Les mises à niveau conservent vos préférences et journaux. Une réparation en cours bloque la mise à niveau et la désinstallation jusqu’à sa fin ; aucun processus n’est arrêté de force.
 

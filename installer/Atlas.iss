@@ -1,6 +1,6 @@
 ﻿; Atlas installer. Python and every runtime dependency are included by PyInstaller.
 #ifndef AppVersion
-  #define AppVersion "4.0.0"
+  #define AppVersion "4.0.1"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\Atlas"
