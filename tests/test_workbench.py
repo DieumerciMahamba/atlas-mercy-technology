@@ -139,6 +139,14 @@ class StorageSafetyTests(unittest.TestCase):
             scripts[action]=script(action,{'action':action,'printer':'Test','name':'Test','job':1,'submitted':'123','document':'Test','server':''})
         scripts['printing']=PRINT_SCRIPT
         scripts['connect_printer']=script('connect_printer',{'action':'connect_printer','name':'Test','driver':'Test','address':'192.168.1.50'})
+        from atlas.memory import PROCESS_SCRIPT,process_script
+        scripts['memory_inventory']=PROCESS_SCRIPT
+        for action in ('check','close','trim'):
+            scripts['process_'+action]=process_script({'id':12345,'start':'123'},action)
+        for action in ('service_stop','service_start'):
+            scripts[action]=script(action,{'action':action,'service':'MapsBroker'})
+        for action in ('antivirus_full','antivirus_update','antivirus_custom'):
+            scripts[action]=script(action,{'action':action,'path':str(Path(tempfile.gettempdir()))})
         with tempfile.TemporaryDirectory() as tmp:
             file=Path(tmp)/'scripts.json';file.write_text(json.dumps(scripts),encoding='utf-8')
             result=powershell_json(ps_data({'path':str(file)})+"$out=@();$scripts=Get-Content -LiteralPath $a.path -Raw|ConvertFrom-Json;$scripts.PSObject.Properties|ForEach-Object {$tokens=$null;$errors=$null;[void][Management.Automation.Language.Parser]::ParseInput([string]$_.Value,[ref]$tokens,[ref]$errors);$out+=@{action=$_.Name;errors=@($errors|ForEach-Object {$_.Message})}};@{results=$out}|ConvertTo-Json -Depth 5 -Compress",30)

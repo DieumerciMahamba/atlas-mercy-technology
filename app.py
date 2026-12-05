@@ -36,6 +36,11 @@ from atlas.transfers import Transfers
 from atlas.equipment import Equipment
 from atlas.quickshare import QuickShare
 from atlas.printing import Printing
+from atlas.backup import Backups
+from atlas.memory import Memory
+from atlas.runtime import Tray,startup_state,set_startup
+from atlas.network import Network
+from atlas.network_access import NetworkAccess
 
 WEB_ROOT = Path(getattr(sys, "_MEIPASS", APP_ROOT)) / "web"
 
@@ -61,6 +66,11 @@ class AtlasServer(ThreadingHTTPServer):
         self.printing=Printing()
         self.settings = dict(DEFAULT_PREFS)
         self.performance = Performance()
+        self.memory=Memory(self.performance)
+        self.backups=Backups(self.config_path.parent/'backup',self.idle_for_backup,self.operation_lock,self.engine.policy)
+        self.tray=None
+        self.network=Network(self.config_path.parent/'network')
+        self.network_access=NetworkAccess()
         self.maintenance = Maintenance(self.config_path.parent/"jobs")
         self.security = Security()
         self.recycle_bin = RecycleBin()
@@ -73,7 +83,17 @@ class AtlasServer(ThreadingHTTPServer):
         self.updater = Updater(self.config_path.parent,lambda:dict(self.settings),self.idle_for_update,self.shutdown,operation_lock=self.operation_lock)
 
     def idle_for_update(self):
-        return not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active'] and not self.transfers.snapshot()['active'] and not self.quickshare.snapshot()['active'] and self.quickshare.sender['status']!='sending' and not self.printing.snapshot()['active']
+        return self.idle_for_backup() and not self.backups.snapshot()['active'] and self.network.state['status']!='scanning'
+
+    def idle_for_backup(self):
+        return (not hasattr(self,'updater') or self.updater.data['status']!='installing') and not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active'] and not self.transfers.snapshot()['active'] and not self.quickshare.snapshot()['active'] and self.quickshare.sender['status']!='sending' and not self.printing.snapshot()['active']
+
+    def server_close(self):
+        self.network.cancel.set()
+        self.memory.close()
+        self.backups.close()
+        if self.tray:self.tray.close()
+        super().server_close()
 
     def update_settings(self, data, persist=True):
         if not isinstance(data, dict):
@@ -143,6 +163,8 @@ class Handler(BaseHTTPRequestHandler):
             files = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/toolkit.js": "toolkit.js", "/style.css": "style.css", "/modern.css": "modern.css", "/operations.js": "operations.js", "/motion.css": "motion.css", "/icon.svg": "icon.svg"}
             files.update({'/workbench.js':'workbench.js','/workbench.css':'workbench.css'})
             files.update({'/interaction.js':'interaction.js','/interaction.css':'interaction.css'})
+            files.update({'/resilience.js':'resilience.js','/resilience.css':'resilience.css','/launch.css':'launch.css'})
+            files['/access.js']='access.js'
             if path not in files:
                 return self.respond({"error": "Page introuvable."}, 404)
             target = WEB_ROOT / files[path]
@@ -159,6 +181,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/state":
                 data = engine.snapshot()
                 data['transfers_active']=self.server.transfers.snapshot()['active'] or self.server.quickshare.sender['status']=='sending' or self.server.printing.snapshot()['active']
+                data['backup_active']=self.server.backups.snapshot()['active']
             elif path == "/api/files":
                 data = engine.files(params)
             elif path == "/api/folders":
@@ -196,6 +219,22 @@ class Handler(BaseHTTPRequestHandler):
                 data=self.server.transfers.snapshot()
             elif path == '/api/printing':
                 data=self.server.printing.snapshot()
+            elif path == '/api/backup':
+                data=self.server.backups.snapshot()
+            elif path == '/api/backup/versions':
+                data=self.server.backups.versions(params.get('id'),params.get('offset',0))
+            elif path == '/api/backup/files':
+                data=self.server.backups.version_files(params.get('id'),params.get('snapshot'),params.get('offset',0))
+            elif path == '/api/memory':
+                data=self.server.memory.snapshot()
+            elif path == '/api/runtime':
+                data={**startup_state(),'tray_available':bool(self.server.tray and self.server.tray.hwnd),'tray_error':self.server.tray.error if self.server.tray else '', 'scheduler':self.server.backups.snapshot()['scheduler_running']}
+            elif path == '/api/network-discovery':
+                data=self.server.network.snapshot()
+            elif path == '/api/remote-status':
+                data=self.server.network.host_status()
+            elif path == '/api/network-access':
+                data=self.server.network_access.snapshot()
             elif path.startswith('/api/equipment/'):
                 data=self.server.equipment.snapshot(path.rsplit('/',1)[-1])
             elif path == '/api/quick-share':
@@ -255,6 +294,8 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             if self.server.updater.data['status']=='installing':
                 raise ValueError('Mise à jour en cours. Atlas va redémarrer.')
+            if self.server.backups.snapshot()['active'] and path in {'/api/scan','/api/cleanup/commit','/api/duplicates/start','/api/maintenance/preview','/api/maintenance/launch','/api/transfers/prepare','/api/transfers/start','/api/quick-share/start','/api/quick-share/send','/api/memory/commit','/api/printing/launch'}:
+                raise ValueError('Terminez ou arrêtez la sauvegarde/synchronisation avant cette opération.')
             transfer_busy=self.server.transfers.snapshot()['active'] or self.server.quickshare.sender['status']=='sending' or self.server.printing.snapshot()['active']
             if path in {'/api/scan','/api/cleanup/commit','/api/duplicates/start','/api/maintenance/preview','/api/maintenance/launch'} and transfer_busy:
                 raise ValueError('Terminez ou arrêtez le transfert avant cette opération.')
@@ -341,6 +382,50 @@ class Handler(BaseHTTPRequestHandler):
                 result=self.server.printing.preview(data.get('path'),data.get('printer'),data.get('copies',1))
             elif path == '/api/printing/launch':
                 result=self.server.printing.launch(data.get('token'),data.get('confirmation'))
+            elif path == '/api/memory/refresh':
+                result=self.server.memory.refresh()
+            elif path == '/api/memory/preview':
+                result=self.server.memory.preview(data.get('id'),data.get('action'))
+            elif path == '/api/memory/commit':
+                result=self.server.memory.commit(data.get('token'),data.get('confirmation'))
+            elif path == '/api/backup/configure':
+                result=self.server.backups.configure(data)
+            elif path == '/api/backup/unlock':
+                result=self.server.backups.unlock(data.get('id'),data.get('password'),data.get('remember',False))
+            elif path == '/api/backup/import':
+                result=self.server.backups.import_vault(data.get('path'),data.get('password'),data.get('remember',False))
+            elif path == '/api/backup/enable':
+                result=self.server.backups.set_enabled(data.get('id'),data.get('enabled'))
+            elif path == '/api/backup/run':
+                result=self.server.backups.run(data.get('id'))
+            elif path == '/api/backup/cancel':
+                self.server.backups.cancel.set()
+                with self.server.backups.lock:
+                    if self.server.backups.state['status'] in {'inventory','backup','sync','restore','verify'}:self.server.backups.state.update(status='cancelling',message='Arrêt demandé ; en attente de la fin de l’accès disque ou réseau courant. Les sources sont conservées.')
+                result={'ok':True}
+            elif path == '/api/backup/pause':
+                if type(data.get('paused')) is not bool:raise ValueError('État de planification invalide.')
+                self.server.backups.paused=data['paused'];result={'ok':True}
+            elif path == '/api/backup/restore':
+                result=self.server.backups.restore(data.get('id'),data.get('snapshot'),data.get('destination'),data.get('confirmation'))
+            elif path == '/api/runtime/startup':
+                result=set_startup(data.get('enabled'))
+            elif path == '/api/network/interfaces':
+                result=self.server.network.inventory()
+            elif path == '/api/network-access/refresh':
+                result=self.server.network_access.start()
+            elif path == '/api/network/discover':
+                result=self.server.network.start(data.get('range'),data.get('authorized'))
+            elif path == '/api/network/cancel':
+                self.server.network.cancel.set();result={'ok':True}
+            elif path == '/api/network/profile':
+                result=self.server.network.save_profile(data.get('name'),data.get('host'))
+            elif path == '/api/remote/preview':
+                result=self.server.network.preview_rdp(data.get('host'),data.get('clipboard',False))
+            elif path == '/api/remote/connect':
+                result=self.server.network.launch_rdp(data.get('token'),data.get('confirmation'))
+            elif path == '/api/remote/tool':
+                result=self.server.network.assistance(data.get('kind'))
             elif path == "/api/performance/refresh":
                 result = self.server.performance.start()
             elif path == "/api/security/refresh":
@@ -348,8 +433,13 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/maintenance/preview":
                 if engine.state["status"] == "scanning" or engine.duplicate["status"] == "scanning" or engine.cleaning:
                     raise ValueError("Arrêtez les analyses et nettoyages avant la maintenance.")
-                if data.get("action") == "antivirus_quick" and not (self.server.security.snapshot().get("defender") or {}).get("AntivirusEnabled"):
+                if data.get("action") in {"antivirus_quick","antivirus_full","antivirus_custom"} and not (self.server.security.snapshot().get("defender") or {}).get("AntivirusEnabled"):
                     raise ValueError("Defender n’est pas déclaré actif. Consultez l’antivirus de votre machine dans Sécurité Windows.")
+                if data.get('action')=='access_allow' and isinstance(data.get('params'),dict) and data['params'].get('kind')=='quickshare':
+                    sharing=self.server.quickshare.snapshot()
+                    if not sharing['active']:raise ValueError('Ouvrez d’abord une réception dans Partage rapide pour autoriser son port exact.')
+                    endpoint=urlsplit(sharing['url'])
+                    data['params'].update(port=endpoint.port,local=endpoint.hostname)
                 result = self.server.maintenance.preview(data.get("action"), data.get("drive", ""),data.get('params'))
             elif path == "/api/maintenance/launch":
                 if engine.state["status"] == "scanning" or engine.duplicate["status"] == "scanning" or engine.cleaning:
@@ -392,7 +482,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/quit":
                 engine.cancel.set()
                 engine.dup_cancel.set()
-                if engine.cleaning or self.server.maintenance.snapshot()["active"] or transfer_busy or self.server.quickshare.snapshot()['active'] or (self.server.quickshare.session or {}).get('streams'):
+                if engine.cleaning or self.server.maintenance.snapshot()["active"] or transfer_busy or self.server.backups.snapshot()['active'] or self.server.quickshare.snapshot()['active'] or (self.server.quickshare.session or {}).get('streams'):
                     raise ValueError("Terminez les transferts, nettoyages ou réparations et fermez le partage rapide avant de quitter.")
                 result = {"ok": True}
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
@@ -501,7 +591,7 @@ def stop_for_install():
             state = json.load(response)
         with urlopen(Request(origin+"/api/maintenance", headers=headers), timeout=5) as response:
             maintenance = json.load(response)
-        if state.get("cleaning") or state.get('transfers_active') or maintenance.get("active"):
+        if state.get("cleaning") or state.get('transfers_active') or state.get('backup_active') or maintenance.get("active"):
             return 3
         # Older installed versions have no quick-share endpoint.
         try:
@@ -525,11 +615,17 @@ def main():
     parser = argparse.ArgumentParser(description="Atlas — analyseur local de stockage")
     parser.add_argument("--port", type=int, default=0, help="Port local (0 : automatique)")
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument('--background',action='store_true',help='Démarrer dans la zone de notification, sans ouvrir la fenêtre')
+    parser.add_argument('--launch-scene',help=argparse.SUPPRESS)
     parser.add_argument("--scan", help="Dossier à analyser au démarrage (lecture seule)")
     parser.add_argument("--pick-output", help=argparse.SUPPRESS)
     parser.add_argument("--maintenance-job", help=argparse.SUPPRESS)
     parser.add_argument("--stop-for-install", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
+    if args.launch_scene:
+        from atlas.launch import scene
+        scene(args.launch_scene)
+        return
     if args.stop_for_install:
         raise SystemExit(stop_for_install())
     if args.maintenance_job:
@@ -561,14 +657,23 @@ def main():
                     time.sleep(.25)
             if sys.stdout:
                 print(url, flush=True)
-            if not args.no_browser:
+            if not args.no_browser and not args.background:
                 open_app(url)
             return
         finally:
             close_mutex(handle)
-    server = None
+    server = None;splash=None
     try:
+        if not args.no_browser and not args.background:
+            try:
+                from atlas.launch import LaunchSplash
+                try:reduced=json.loads((APP_ROOT/'.atlas/preferences.json').read_text(encoding='utf-8')).get('reducedMotion',False)
+                except (OSError,ValueError):reduced=False
+                splash=LaunchSplash(reduced=reduced)
+                splash.update('Préparation des outils et de vos préférences',1)
+            except (OSError,ValueError):pass
         server = AtlasServer(("127.0.0.1", args.port))
+        if splash:splash.update('Connexion à votre espace de travail',2)
         runtime_path.parent.mkdir(parents=True, exist_ok=True)
         runtime_path.write_text(json.dumps({"port": server.server_port, "token": server.token, "pid": os.getpid()}), encoding="utf-8")
         if args.scan:
@@ -577,9 +682,18 @@ def main():
         url = server.origin + "/#session=" + server.token
         if sys.stdout:
             print(url, flush=True)
-        if not args.no_browser:
+        if not args.no_browser and not args.background:
             open_app(url)
+        if not args.no_browser:
+            server.backups.start_scheduler()
+            server.memory.start_monitor()
+            def pause_backup():server.backups.paused=not server.backups.paused
+            def quit_from_tray():
+                if server.idle_for_update():server.shutdown()
+                else:open_app(url)
+            server.tray=Tray(lambda:open_app(url),pause_backup,quit_from_tray);server.tray.start()
             if getattr(sys,'frozen',False):server.updater.start_scheduler()
+        if splash:splash.finish()
         server.serve_forever(poll_interval=.4)
     except KeyboardInterrupt:
         pass

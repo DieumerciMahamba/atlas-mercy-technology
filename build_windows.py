@@ -25,6 +25,7 @@ PyInstaller.__main__.run([
     "--workpath="+str(root / ".atlas" / "build"),
     "--specpath="+str(root / ".atlas"),
     "--add-data="+str(root / "web")+":web",
+    "--add-data="+str(root / "assets/atlas.ico")+":assets",
     "--add-data="+str(root / "atlas/update-public-key.json")+":atlas",
     "--add-data="+str(root / ".atlas/helper-dist/AtlasUpdater.exe")+":.",
     "--add-data="+str(root / "LICENSE")+":licenses",

@@ -27,8 +27,8 @@ class Security:
         script = r"""
 $warnings=@(); $defender=$null; $detections=@()
 $products=@(Get-CimInstance -Namespace root/SecurityCenter2 -ClassName AntiVirusProduct -ErrorAction SilentlyContinue | Select-Object displayName)
-try { $defender=Get-MpComputerStatus -ErrorAction Stop | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureAge,QuickScanAge,FullScanAge,RebootRequired } catch { $warnings+='Etat Defender indisponible ou gere par un autre antivirus.' }
-try { $detections=@(Get-MpThreatDetection -ErrorAction Stop | Sort-Object InitialDetectionTime -Descending | Select-Object -First 20 ThreatID,ActionSuccess,Resources,CurrentThreatExecutionStatusID) } catch { $warnings+='Historique Defender indisponible ou acces refuse.' }
+try { $defender=Get-MpComputerStatus -ErrorAction Stop | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,AntivirusSignatureVersion,AntivirusSignatureAge,QuickScanAge,FullScanAge,RebootRequired,IsTamperProtected,AMEngineVersion,AntivirusSignatureLastUpdated,QuickScanStartTime,QuickScanEndTime,FullScanStartTime,FullScanEndTime } catch { $warnings+='Etat Defender indisponible ou gere par un autre antivirus.' }
+try {$names=@{};Get-MpThreat -ErrorAction SilentlyContinue|ForEach-Object {$names[[string]$_.ThreatID]=$_.ThreatName};$detections=@(Get-MpThreatDetection -ErrorAction Stop | Sort-Object InitialDetectionTime -Descending | Select-Object -First 30 ThreatID,@{n='ThreatName';e={$names[[string]$_.ThreatID]}},ActionSuccess,Resources,CurrentThreatExecutionStatusID,InitialDetectionTime,LastThreatStatusChangeTime) } catch { $warnings+='Historique Defender indisponible ou acces refuse.' }
 @{products=$products;defender=$defender;detections=$detections;warnings=$warnings} | ConvertTo-Json -Depth 6 -Compress
 """
         try:

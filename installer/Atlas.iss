@@ -1,6 +1,6 @@
 ﻿; Atlas installer. Python and every runtime dependency are included by PyInstaller.
 #ifndef AppVersion
-  #define AppVersion "3.0.0"
+  #define AppVersion "4.0.0"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\Atlas"
@@ -99,4 +99,18 @@ begin
   Result := StopAtlas(ExpandConstant('{app}'));
   if not Result then
     MsgBox('Atlas est encore actif. Terminez les nettoyages ou réparations Windows avant de désinstaller.', mbError, MB_OK);
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Command: String;
+  OwnCommand: String;
+begin
+  if CurUninstallStep = usUninstall then
+  begin
+    OwnCommand := '"' + ExpandConstant('{app}\Atlas.exe') + '"';
+    if RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AtlasMercyTechnology', Command) then
+      if Pos(OwnCommand, Command) = 1 then
+        RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'AtlasMercyTechnology');
+  end;
 end;

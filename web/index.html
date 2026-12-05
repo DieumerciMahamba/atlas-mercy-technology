@@ -11,13 +11,18 @@
   <link rel="stylesheet" href="/motion.css">
   <link rel="stylesheet" href="/workbench.css">
   <link rel="stylesheet" href="/interaction.css">
+  <link rel="stylesheet" href="/resilience.css">
+  <link rel="stylesheet" href="/launch.css">
   <script defer src="/toolkit.js"></script>
   <script defer src="/operations.js"></script>
   <script defer src="/workbench.js"></script>
   <script defer src="/interaction.js"></script>
+  <script defer src="/resilience.js"></script>
+  <script defer src="/access.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
+  <div id="atlas-boot" role="status" aria-live="polite"><div class="boot-constellation"></div><div class="boot-inner"><div class="boot-copy"><div class="boot-eyebrow">MERCY TECHNOLOGY · ATLAS 4</div><div class="boot-wordmark">atlas<span>.</span></div><h1>Votre travail protégé.<br>Votre machine comprise.</h1><p>Stockage, sauvegardes chiffrées, performances et assistance : votre espace de travail prend forme.</p><div class="boot-phase">Connexion au moteur local…</div><div class="boot-lines" aria-hidden="true"><i></i><i></i><i></i></div></div><div class="boot-universe" aria-hidden="true"><div class="boot-orbit"></div><div class="boot-orbit secondary"></div><div class="boot-shield"><svg viewBox="0 0 90 110"><path d="M45 5 80 18v34c0 25-18 43-35 53C28 95 10 77 10 52V18Z"/><path d="m27 55 12 12 26-29" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div><div class="boot-caption">LOCAL · OPEN SOURCE · VOS DONNÉES SOUS VOTRE CONTRÔLE</div></div></div>
   <aside class="sidebar" id="sidebar">
     <a class="brand" href="#overview" aria-label="Atlas, vue d’ensemble"><img src="/icon.svg" alt="" width="36" height="36"><span>atlas<span class="brand-dot">.</span></span><small>LOCAL</small></a>
     <div class="workspace-label">MERCY TECHNOLOGY</div>
@@ -41,6 +46,12 @@
       <button class="nav-item" data-page="partitions"><span data-icon="drive"></span>Disques & partitions</button>
       <button class="nav-item" data-page="printers"><span data-icon="file"></span>Imprimantes & files</button>
       <button class="nav-item" data-page="hardware"><span data-icon="settings"></span>Matériel & pilotes</button>
+      <button class="nav-item" data-page="backup"><span data-icon="shield"></span>Sauvegarde & synchro</button>
+      <button class="nav-item" data-page="memory"><span data-icon="chart"></span>Mémoire vive</button>
+      <button class="nav-item" data-page="discovery"><span data-icon="monitor"></span>Découverte réseau</button>
+      <button class="nav-item" data-page="remote"><span data-icon="user"></span>Assistance à distance</button>
+      <button class="nav-item" data-page="access"><span data-icon="lock"></span>Pare-feu & autorisations</button>
+      <button class="nav-item" data-page="assistant"><span data-icon="power"></span>Assistant & démarrage</button>
       <button class="nav-item" data-page="performance"><span data-icon="chart"></span>Performances</button>
       <button class="nav-item" data-page="startup"><span data-icon="power"></span>Démarrage</button>
       <button class="nav-item" data-page="security"><span data-icon="shield"></span>Sécurité & antivirus</button>
@@ -54,7 +65,7 @@
     <div class="sidebar-bottom">
       <div class="sidebar-drive"><div><span data-icon="drive"></span><b id="side-drive-label">Disque local</b><span class="live-dot"></span></div><div class="mini-track"><span id="side-drive-bar"></span></div><p id="side-drive-text">Lecture du stockage…</p></div>
       <button class="privacy-button" id="privacy-button"><span data-icon="shield"></span><span>Vos fichiers restent ici<small>Fichiers locaux · sans compte</small></span><span data-icon="arrow-up-right"></span></button>
-      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v3.0</small></button>
+      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v4.0</small></button>
     </div>
   </aside>
   <div class="app-shell">

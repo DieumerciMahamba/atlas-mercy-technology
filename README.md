@@ -1,12 +1,12 @@
-# Atlas 3 — Mercy Technology
+# Atlas 4 — Mercy Technology
 
-Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrôlé, transferts, partage Wi-Fi, réseau SMB, impression, matériel, partitions USB et maintenance Windows. Code source sous **licence MIT**. Le cœur est gratuit ; l’assistance, la formation et les déploiements peuvent être proposés séparément par Mercy Technology.
+Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrôlé, sauvegardes chiffrées, synchronisation, mémoire, découverte réseau, assistance Windows, transferts, partage Wi-Fi, impression, matériel et maintenance. Tout le projet reste sous **licence MIT**, gratuit et sans abonnement ni compteur d'utilisation. L’assistance, la formation et les déploiements peuvent être proposés séparément par Mercy Technology.
 
 [Télécharger l’installateur Windows](https://github.com/DieumerciMahamba/atlas-mercy-technology/releases/latest) · [Code source](https://github.com/DieumerciMahamba/atlas-mercy-technology) · [Signaler un problème](https://github.com/DieumerciMahamba/atlas-mercy-technology/issues)
 
 ## Lancer l’application
 
-Téléchargez **Atlas-Setup-3.0.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation et n’ajoute pas Atlas au démarrage de Windows.
+Téléchargez **Atlas-Setup-4.0.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation. Le démarrage avec Windows s'active séparément dans **Assistant en arrière-plan**.
 
 La désinstallation se fait depuis les applications Windows. Les mises à niveau conservent vos préférences et journaux. Une réparation en cours bloque la mise à niveau et la désinstallation jusqu’à sa fin ; aucun processus n’est arrêté de force.
 
@@ -17,6 +17,15 @@ Les premières distributions ne sont pas signées avec un certificat Authenticod
 La version source se lance avec `python app.py`, avec Python **3.12 ou plus récent**, après `python -m pip install -r requirements-runtime.txt` (cryptography et qrcode). Le lanceur préfère l’exécutable s’il est présent.
 
 L’interface s’ouvre dans une fenêtre Microsoft Edge, ou le navigateur par défaut. Le moteur d’administration écoute exclusivement sur `127.0.0.1`, avec port aléatoire et secret de session. Une seule instance par installation est autorisée sous Windows. Utilisez **Quitter Atlas** pour arrêter le moteur ; fermer seulement la fenêtre permet de retrouver la session au prochain lancement.
+
+## Nouveautés d'Atlas 4
+
+- **Sauvegarde & synchro** : coffres chiffrés avec versions, restauration sans écrasement et plans manuels ou automatiques vers un disque/serveur SMB. Synchronisation à sens unique avec historique et conflits conservés. Voir [le guide des sauvegardes](docs/BACKUP.md).
+- **Mémoire vive** : pression réelle, historique et applications gourmandes, fermeture propre confirmée, allègement ponctuel et trois services facultatifs avec effets expliqués. Aucun arrêt forcé.
+- **Découverte réseau & assistance** : recherche autorisée de machines sur un réseau privé connecté, indices de services, favoris, client RDP Windows avec validation et outils Assistance rapide. Voir [le guide réseau et mémoire](docs/ASSISTANCE.md).
+- **Pare-feu & autorisations** : diagnostic et autorisations ciblées centralisés, réception RDP avec NLA et comptes Windows existants, après confirmation/UAC. Le pare-feu reste actif, les politiques d'entreprise sont respectées.
+- **Assistant en arrière-plan** : icône près de l'horloge, planificateur, moniteur mémoire et démarrage Windows facultatif pour votre session.
+- **Interface animée** : scènes natives de lancement, chargements explicites et progression de travail ; réduction des animations respectée.
 
 ## Atelier du technicien et partage rapide
 
@@ -99,7 +108,7 @@ Références : [Microsoft — DISM et SFC](https://support.microsoft.com/en-us/w
 
 La page **Sécurité & antivirus** lit les produits enregistrés dans Windows, l’état Defender disponible et son historique de détections. Un historique vide n’est pas une preuve d’absence de menace. Un autre antivirus peut rendre certaines données Defender indisponibles.
 
-Une **analyse rapide Defender** peut être demandée après confirmation **ANALYSER** et autorisation Windows. Defender peut mettre en quarantaine ou supprimer les menaces selon ses règles. Atlas ne désactive aucune protection et ne restaure aucune menace. La suppression ou restauration de quarantaine reste une fonction propre à l’antivirus, accessible dans son interface.
+Des **analyses rapide, complète ou d'un dossier personnel local** peuvent être demandées après confirmation **ANALYSER** et autorisation Windows. La mise à jour des signatures dispose de sa propre confirmation. Defender peut mettre en quarantaine ou supprimer les menaces selon ses règles. Atlas ne désactive aucune protection et ne restaure aucune menace. La suppression ou restauration de quarantaine reste une fonction propre à l’antivirus, accessible dans son interface.
 
 Référence : [Microsoft — Start-MpScan](https://learn.microsoft.com/en-us/powershell/module/defender/start-mpscan).
 
@@ -117,7 +126,7 @@ Aucune télémétrie ni envoi automatique de rapport. Les transferts SMB et les 
 
 La version 2.2 introduit les mises à jour OTA. Elles sont vérifiées au démarrage et toutes les six heures pendant que le moteur reste ouvert. Une version stable plus récente est téléchargée automatiquement, puis installée silencieusement après 45 secondes d’inactivité. Les analyses, nettoyages, réparations, sélections et confirmations font attendre l’installation. Atlas annonce le redémarrage, conserve vos préférences et rouvre l’application. Aucun redémarrage de Windows n’est forcé.
 
-Le manifeste RSA/SHA-256 signé et l’empreinte de l’installateur sont vérifiés avant l’application. Les clients ne contiennent que la clé publique ; la clé privée de publication est conservée dans le secret GitHub Actions autorisé. La page **Mises à jour** permet de vérifier, de reporter l’installation ou de désactiver l’automatisme. Le moteur doit être ouvert ; Atlas ne s’ajoute pas au démarrage de Windows.
+Le manifeste RSA/SHA-256 signé et l’empreinte de l’installateur sont vérifiés avant l’application. Les clients ne contiennent que la clé publique ; la clé privée de publication est conservée dans le secret GitHub Actions autorisé. La page **Mises à jour** permet de vérifier, de reporter l’installation ou de désactiver l’automatisme. Le moteur doit être ouvert ; son démarrage avec Windows est facultatif dans **Assistant en arrière-plan**. Une sauvegarde active fait également attendre la mise à niveau.
 
 La signature OTA est distincte de la signature Authenticode reconnue par Windows. Le certificat public Mercy Technology reste en attente ; les premières distributions demeurent non signées au sens Authenticode. Aucun certificat auto-signé n’est présenté comme une identité publique validée. La chaîne est prête à recevoir ultérieurement un certificat valide.
 
@@ -143,10 +152,11 @@ python -m unittest discover -s tests -v
 node --check web/app.js
 node --check web/toolkit.js
 node --check web/workbench.js
+node --check web/resilience.js
 node --check web/phone.js
 ```
 
-Tests d’interface facultatifs : `python tests/check_ui.py` et `python tests/check_workbench_ui.py` (Playwright et Edge requis). Il crée ses propres fichiers, vérifie les interactions et s’arrête avant toute réparation, analyse antivirus, vidange de Corbeille ou suppression personnelle. Les commandes de maintenance sont simulées dans les tests unitaires.
+Tests d’interface facultatifs : `python tests/check_ui.py`, `python tests/check_workbench_ui.py` et `python tests/check_resilience_ui.py` (Playwright et Edge requis). Ils créent leurs propres fichiers et vérifient les interactions, y compris une sauvegarde/restauration isolée. Aucune réparation, analyse antivirus, modification de service, session distante, vidange de Corbeille ou suppression personnelle n'est déclenchée. Les commandes de maintenance sont simulées dans les tests unitaires.
 
 Compilation portable :
 

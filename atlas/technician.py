@@ -9,6 +9,11 @@ from atlas.filesystem import checked_path
 from atlas.engine import APP_ROOT
 
 TASKS={
+ 'antivirus_full':{'title':'Analyse complète Microsoft Defender','description':'Analyse approfondie selon les règles Defender. Peut durer plusieurs heures et mettre des menaces en quarantaine. Aucun redémarrage automatique.','word':'ANALYSER','changes':True},
+ 'antivirus_update':{'title':'Actualiser les signatures Defender','description':'Télécharge les définitions de sécurité via le canal Microsoft configuré sur cette machine. Ne désactive aucune protection.','word':'ACTUALISER','changes':True},
+ 'antivirus_custom':{'title':'Analyser un dossier avec Defender','description':'Analyse le dossier personnel choisi. Defender peut appliquer ses règles de quarantaine ou suppression.','word':'ANALYSER','changes':True},
+ 'service_stop':{'title':'Arrêter temporairement un service facultatif','description':'Arrêt explicite, sans changer son mode de démarrage ni forcer ses dépendances. Les fonctions liées peuvent être indisponibles.','word':'ARRETER','changes':True},
+ 'service_start':{'title':'Redémarrer un service facultatif','description':'Demande le démarrage du service Windows sélectionné. Une politique d’entreprise peut refuser cette action.','word':'DEMARRER','changes':True},
  'connect_printer':{'title':'Configurer une imprimante réseau','description':'Ajoute une imprimante TCP/IP Windows avec un pilote déjà installé et choisi par le technicien. Vérifiez le modèle et l’adresse du périphérique.','word':'CONFIGURER','changes':True},
  'usb_format':{'title':'Formater un volume USB','description':'Efface le contenu du volume sélectionné. Sauvegarde et vérification de la destination requises.','word':'FORMATER','changes':True},
  'usb_resize':{'title':'Redimensionner une partition USB','description':'Agrandit ou réduit une partition NTFS dans les limites calculées par Windows. Sauvegardez les données avant cette opération.','word':'REDIMENSIONNER','changes':True},
@@ -24,6 +29,8 @@ TASKS={
  'print_cancel':{'title':'Annuler une impression','description':'Retire le travail sélectionné de sa file ; les pages déjà imprimées restent imprimées.','word':'ANNULER','changes':True},
 }
 SHARE_MARKER='Atlas Mercy Technology - managed share'
+from atlas.network_access import ACCESS_TASKS
+TASKS.update(ACCESS_TASKS)
 
 
 def text(value,label,limit=200):
@@ -69,6 +76,21 @@ def validate_storage(action,data,disk):
 
 def prepare(action,data):
     if action not in TASKS or not isinstance(data,dict):raise ValueError('Action technicien invalide.')
+    if action.startswith('access_'):
+        from atlas.network_access import prepare_access
+        return prepare_access(action,data)
+    if action in {'antivirus_full','antivirus_update'}:return {'action':action},TASKS[action]['title']
+    if action=='antivirus_custom':
+        path=checked_path(data.get('path'),write=False)
+        if not path.is_dir() or str(path).startswith('\\\\'):raise ValueError('Choisissez un dossier personnel local pour cette analyse.')
+        return {'action':action,'path':str(path)},str(path)
+    if action in {'service_stop','service_start'}:
+        from atlas.memory import OPTIONAL_SERVICES
+        name=data.get('service')
+        if name not in OPTIONAL_SERVICES:raise ValueError('Ce service ne fait pas partie des services facultatifs proposés.')
+        raw=powershell_json(ps_data({'service':name})+"$ErrorActionPreference='Stop';$s=Get-Service -Name $a.service -ErrorAction Stop;@{Name=$s.Name;Status=[string]$s.Status;Dependents=@($s.DependentServices|Where-Object {$_.Status -eq 'Running'}).Count}|ConvertTo-Json",20)
+        if action=='service_stop' and raw['Dependents']:raise ValueError('Des services dépendent de celui-ci ; arrêt refusé sans forcer.')
+        return {'action':action,'service':name,'status':raw['Status']},OPTIONAL_SERVICES[name]['name']+' · '+OPTIONAL_SERVICES[name]['effect']
     if action.startswith('usb_'):
         disks=powershell_json(STORAGE_SCRIPT,60)['disks']
         disk=next((d for d in disks if d['Number']==data.get('disk')),None)
@@ -130,7 +152,22 @@ if(Get-Command Get-BitLockerVolume -ErrorAction SilentlyContinue){$b=Get-BitLock
 
 def script(action,spec):
     if action not in TASKS or not isinstance(spec,dict) or spec.get('action')!=action:raise ValueError('Demande technicien invalide.')
+    if action.startswith('access_'):
+        from atlas.network_access import access_script
+        return access_script(action,spec)
     start="$ErrorActionPreference='Stop';"+ps_data({**spec,'atlas_drive':Path(APP_ROOT).drive.rstrip(':').upper()})
+    if action=='antivirus_update':return start+"Update-MpSignature -ErrorAction Stop;Get-MpComputerStatus|Select-Object AntivirusSignatureVersion,AntivirusSignatureAge|Format-List"
+    if action=='antivirus_full':return start+"$s=Get-MpComputerStatus;if(-not $s.AntivirusEnabled){throw 'Defender non actif'};Start-MpScan -ScanType FullScan -ErrorAction Stop"
+    if action=='antivirus_custom':
+        path=checked_path(spec.get('path'),write=False)
+        if not path.is_dir() or str(path).startswith('\\\\'):raise ValueError('Dossier local requis.')
+        return start+"$s=Get-MpComputerStatus;if(-not $s.AntivirusEnabled){throw 'Defender non actif'};$p=Get-Item -LiteralPath $a.path -Force;if(-not $p.PSIsContainer -or $p.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Dossier modifie ou lien refuse'};Start-MpScan -ScanType CustomScan -ScanPath $a.path -ErrorAction Stop"
+    if action in {'service_stop','service_start'}:
+        from atlas.memory import OPTIONAL_SERVICES
+        if spec.get('service') not in OPTIONAL_SERVICES:raise ValueError('Service non autorisé.')
+        common="if($a.service -notin @('WSearch','MapsBroker','DiagTrack')){throw 'Service non autorise'};$s=Get-Service -Name $a.service -ErrorAction Stop;"
+        if action=='service_stop':return start+common+"if([string]$s.Status -cne $a.status -or @($s.DependentServices|Where-Object {$_.Status -eq 'Running'}).Count){throw 'Etat ou dependances modifies ; arret refuse'};Stop-Service -InputObject $s -ErrorAction Stop"
+        return start+common+"Start-Service -InputObject $s -ErrorAction Stop"
     if action.startswith('usb_'):
         if type(spec.get('disk')) is not int or not spec.get('disk_uid') or type(spec.get('disk_size')) is not int:raise ValueError('Identité USB manquante.')
         start+=USB_GUARD
