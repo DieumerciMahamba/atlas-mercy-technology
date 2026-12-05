@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import ctypes
 import hashlib
 import json
@@ -19,12 +20,22 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import Request, urlopen
 
+# Source development can reuse the isolated dependencies installed by the build.
+if not getattr(sys,'frozen',False):
+    build_tools=Path(__file__).resolve().parent/'.atlas/build-tools'
+    if build_tools.is_dir():sys.path.insert(0,str(build_tools))
+
 from atlas.engine import APP_ROOT, Inventory, contained, drives
 from atlas import __version__
 from atlas.diagnostics import Performance, startup_items
 from atlas.maintenance import Maintenance, run_job
 from atlas.security import Security, RecycleBin
 from atlas.updater import Updater
+from atlas.filesystem import FileManager
+from atlas.transfers import Transfers
+from atlas.equipment import Equipment
+from atlas.quickshare import QuickShare
+from atlas.printing import Printing
 
 WEB_ROOT = Path(getattr(sys, "_MEIPASS", APP_ROOT)) / "web"
 
@@ -43,6 +54,11 @@ class AtlasServer(ThreadingHTTPServer):
         self.settings_lock = threading.Lock()
         self.operation_lock = threading.RLock()
         self.config_path = Path(config_path) if config_path else APP_ROOT / ".atlas" / "preferences.json"
+        self.filesystem=FileManager(self.engine.policy)
+        self.transfers=Transfers(self.config_path.parent/'transfers',self.engine.policy)
+        self.equipment=Equipment()
+        self.quickshare=QuickShare(self.config_path.parent/'quick-share')
+        self.printing=Printing()
         self.settings = dict(DEFAULT_PREFS)
         self.performance = Performance()
         self.maintenance = Maintenance(self.config_path.parent/"jobs")
@@ -57,7 +73,7 @@ class AtlasServer(ThreadingHTTPServer):
         self.updater = Updater(self.config_path.parent,lambda:dict(self.settings),self.idle_for_update,self.shutdown,operation_lock=self.operation_lock)
 
     def idle_for_update(self):
-        return not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active']
+        return not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active'] and not self.transfers.snapshot()['active'] and not self.quickshare.snapshot()['active'] and self.quickshare.sender['status']!='sending' and not self.printing.snapshot()['active']
 
     def update_settings(self, data, persist=True):
         if not isinstance(data, dict):
@@ -125,6 +141,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond({"error": "Hôte non autorisé."}, 403)
         if not path.startswith("/api/"):
             files = {"/": "index.html", "/index.html": "index.html", "/app.js": "app.js", "/toolkit.js": "toolkit.js", "/style.css": "style.css", "/modern.css": "modern.css", "/operations.js": "operations.js", "/motion.css": "motion.css", "/icon.svg": "icon.svg"}
+            files.update({'/workbench.js':'workbench.js','/workbench.css':'workbench.css'})
+            files.update({'/interaction.js':'interaction.js','/interaction.css':'interaction.css'})
             if path not in files:
                 return self.respond({"error": "Page introuvable."}, 404)
             target = WEB_ROOT / files[path]
@@ -137,9 +155,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/system":
                 data = {"drives": drives(), "home": str(Path.home()), "username": Path.home().name, "platform": sys.platform,
-                        "quick": self.quick_paths(), "version": __version__, "preferences": dict(self.server.settings)}
+                        "quick": self.quick_paths(), "version": __version__, "preferences": dict(self.server.settings), "windows_account": os.environ.get("USERDOMAIN", "")+"\\"+os.environ.get("USERNAME", "")}
             elif path == "/api/state":
                 data = engine.snapshot()
+                data['transfers_active']=self.server.transfers.snapshot()['active'] or self.server.quickshare.sender['status']=='sending' or self.server.printing.snapshot()['active']
             elif path == "/api/files":
                 data = engine.files(params)
             elif path == "/api/folders":
@@ -169,6 +188,22 @@ class Handler(BaseHTTPRequestHandler):
                 data = self.server.recycle_bin.snapshot()
             elif path == "/api/updates":
                 data = self.server.updater.snapshot()
+            elif path == '/api/browser':
+                data=self.server.filesystem.listing(params.get('path',str(Path.home())),params.get('offset',0),params.get('q',''))
+            elif path == '/api/file-detail':
+                data=self.server.filesystem.detail(params.get('path',''))
+            elif path == '/api/transfers':
+                data=self.server.transfers.snapshot()
+            elif path == '/api/printing':
+                data=self.server.printing.snapshot()
+            elif path.startswith('/api/equipment/'):
+                data=self.server.equipment.snapshot(path.rsplit('/',1)[-1])
+            elif path == '/api/quick-share':
+                data=self.server.quickshare.snapshot()
+            elif path == '/api/quick-share/qr':
+                data=self.server.quickshare.qr()
+            elif path == '/api/quick-share/components':
+                data=self.server.quickshare.components()
             elif path == "/api/report":
                 with engine.lock:
                     data = {"application": "Atlas", "publisher": "Mercy Technology", "version": __version__, "exported_at": time.time(), "storage": drives(), "scan": engine.snapshot(), "largest_files": engine.files({"limit": "200"})["items"], "history": list(engine.history), "performance": self.server.performance.snapshot(), "maintenance": self.server.maintenance.snapshot()}
@@ -203,8 +238,15 @@ class Handler(BaseHTTPRequestHandler):
         if not self.authorized():
             return self.respond({"error": "Requête non autorisée."}, 403)
         try:
+            if urlsplit(self.path).path=='/api/local-upload':
+                if self.server.updater.data['status']=='installing' or self.server.maintenance.snapshot()['active']:raise ValueError('Une opération Windows empêche le dépôt.')
+                if self.headers.get('Transfer-Encoding'):raise ValueError('Taille explicite requise.')
+                length=int(self.headers.get('Content-Length','-1'))
+                destination=base64.b64decode(self.headers.get('X-Atlas-Destination',''),validate=True).decode('utf-8')
+                name=base64.b64decode(self.headers.get('X-File-Name',''),validate=True).decode('utf-8')
+                return self.respond(self.server.filesystem.receive(self.rfile,length,destination,name))
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 64_000 or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            if not 0 < length <= 1024*1024 or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
                 raise ValueError("Requête JSON invalide ou trop volumineuse.")
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
@@ -213,10 +255,15 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             if self.server.updater.data['status']=='installing':
                 raise ValueError('Mise à jour en cours. Atlas va redémarrer.')
+            transfer_busy=self.server.transfers.snapshot()['active'] or self.server.quickshare.sender['status']=='sending' or self.server.printing.snapshot()['active']
+            if path in {'/api/scan','/api/cleanup/commit','/api/duplicates/start','/api/maintenance/preview','/api/maintenance/launch'} and transfer_busy:
+                raise ValueError('Terminez ou arrêtez le transfert avant cette opération.')
+            if path in {'/api/maintenance/preview','/api/maintenance/launch'} and self.server.quickshare.snapshot()['active']:
+                raise ValueError('Fermez la session de partage rapide avant une opération de maintenance.')
             if path in {"/api/scan", "/api/cleanup/commit", "/api/duplicates/start"} and self.server.maintenance.snapshot()["active"]:
                 raise ValueError("Attendez la fin de la maintenance Windows.")
             if path == "/api/scan":
-                result = engine.start(data.get("paths", data.get("path", "")))
+                result = engine.start(data.get("paths", data.get("path", "")),allow_network=data.get('network') is True)
                 try:
                     self.server.update_settings({"lastRoot": engine.state["root"], "lastRoots": engine.state["roots"]})
                 except OSError:
@@ -255,6 +302,45 @@ class Handler(BaseHTTPRequestHandler):
                 result = self.pick_folder()
             elif path == "/api/preferences":
                 result = self.server.update_settings(data)
+            elif path == '/api/file/open':
+                result=self.server.filesystem.open(data.get('path',''))
+            elif path == '/api/equipment/refresh':
+                result=self.server.equipment.refresh(data.get('kind'),data.get('server',''))
+            elif path == '/api/transfers/prepare':
+                if not self.server.idle_for_update() or transfer_busy:raise ValueError('Terminez les analyses, réparations ou partages avant de préparer un transfert.')
+                result=self.server.transfers.prepare(data.get('paths'),data.get('destination'),data.get('mode','copy'),data.get('verify',True))
+            elif path == '/api/transfers/start':
+                if not self.server.idle_for_update():raise ValueError('Une autre opération est active.')
+                result=self.server.transfers.launch(data.get('id'),data.get('confirmation'))
+            elif path == '/api/transfers/control':
+                result=self.server.transfers.control(data.get('id'),data.get('action'))
+            elif path == '/api/quick-share/start':
+                if not self.server.idle_for_update():raise ValueError('Terminez les opérations actives avant d’ouvrir un partage.')
+                result=self.server.quickshare.start(data.get('destination'),data.get('address'),data.get('quota',10*1024**3),data.get('paths'),data.get('persistent',False))
+            elif path == '/api/quick-share/stop':
+                result=self.server.quickshare.stop()
+            elif path == '/api/quick-share/approve':
+                if type(data.get('approve')) is not bool:raise ValueError('Décision invalide.')
+                result=self.server.quickshare.approve(data.get('id'),data['approve'])
+            elif path == '/api/quick-share/text':
+                result=self.server.quickshare.publish_text(data.get('text',''))
+            elif path == '/api/quick-share/offers':
+                result=self.server.quickshare.add_offers(data.get('paths'))
+            elif path == '/api/quick-share/discover':
+                result=self.server.quickshare.discover()
+            elif path == '/api/quick-share/send':
+                if self.server.maintenance.snapshot()['active'] or transfer_busy:raise ValueError('Une opération ou un transfert est actif.')
+                result=self.server.quickshare.send(data.get('url',''),data.get('pin',''),data.get('paths',[]),data.get('text',''))
+            elif path == '/api/quick-share/cancel-send':
+                result=self.server.quickshare.cancel_send()
+            elif path == '/api/quick-share/revoke':
+                result=self.server.quickshare.revoke(data.get('id'))
+            elif path == '/api/quick-share/print-reviewed':
+                result=self.server.quickshare.dismiss_print(data.get('id'))
+            elif path == '/api/printing/preview':
+                result=self.server.printing.preview(data.get('path'),data.get('printer'),data.get('copies',1))
+            elif path == '/api/printing/launch':
+                result=self.server.printing.launch(data.get('token'),data.get('confirmation'))
             elif path == "/api/performance/refresh":
                 result = self.server.performance.start()
             elif path == "/api/security/refresh":
@@ -264,18 +350,26 @@ class Handler(BaseHTTPRequestHandler):
                     raise ValueError("Arrêtez les analyses et nettoyages avant la maintenance.")
                 if data.get("action") == "antivirus_quick" and not (self.server.security.snapshot().get("defender") or {}).get("AntivirusEnabled"):
                     raise ValueError("Defender n’est pas déclaré actif. Consultez l’antivirus de votre machine dans Sécurité Windows.")
-                result = self.server.maintenance.preview(data.get("action"), data.get("drive", ""))
+                result = self.server.maintenance.preview(data.get("action"), data.get("drive", ""),data.get('params'))
             elif path == "/api/maintenance/launch":
                 if engine.state["status"] == "scanning" or engine.duplicate["status"] == "scanning" or engine.cleaning:
                     raise ValueError("Une analyse ou un nettoyage est en cours.")
                 result = self.server.maintenance.launch(data.get("token", ""), data.get("confirmation", ""))
             elif path == "/api/windows/open":
                 targets = {"startup": "ms-settings:startupapps", "storage": "ms-settings:storagesense", "security": "windowsdefender:", "updates": "ms-settings:windowsupdate", "recovery": "ms-settings:recovery"}
+                targets.update({'drivers':'ms-settings:windowsupdate-optionalupdates','printers':'ms-settings:printers','network':'ms-settings:network-advancedsettings','firewall':'windowsdefender://Network/'})
                 target = targets.get(data.get("target"))
                 if not target or os.name != "nt":
                     raise ValueError("Outil Windows non disponible.")
                 os.startfile(target)
                 result = {"ok": True}
+            elif path == '/api/windows/console':
+                consoles={'disks':'diskmgmt.msc','devices':'devmgmt.msc','shares':'fsmgmt.msc','services':'services.msc'}
+                console=consoles.get(data.get('target'))
+                if not console or os.name!='nt':raise ValueError('Console indisponible.')
+                system=Path(os.environ.get('WINDIR',r'C:\Windows'))/'System32'
+                subprocess.Popen([str(system/'mmc.exe'),str(system/console)],creationflags=subprocess.CREATE_NO_WINDOW)
+                result={'ok':True}
             elif path == "/api/recycle-bin/open":
                 if os.name!='nt':raise ValueError('Fonction Windows uniquement.')
                 subprocess.Popen(['explorer.exe','shell:RecycleBinFolder'],shell=False)
@@ -298,8 +392,8 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/quit":
                 engine.cancel.set()
                 engine.dup_cancel.set()
-                if engine.cleaning or self.server.maintenance.snapshot()["active"]:
-                    raise ValueError("Attendez la fin du nettoyage ou de la maintenance.")
+                if engine.cleaning or self.server.maintenance.snapshot()["active"] or transfer_busy or self.server.quickshare.snapshot()['active'] or (self.server.quickshare.session or {}).get('streams'):
+                    raise ValueError("Terminez les transferts, nettoyages ou réparations et fermez le partage rapide avant de quitter.")
                 result = {"ok": True}
                 threading.Thread(target=self.server.shutdown, daemon=True).start()
             else:
@@ -407,8 +501,13 @@ def stop_for_install():
             state = json.load(response)
         with urlopen(Request(origin+"/api/maintenance", headers=headers), timeout=5) as response:
             maintenance = json.load(response)
-        if state.get("cleaning") or maintenance.get("active"):
+        if state.get("cleaning") or state.get('transfers_active') or maintenance.get("active"):
             return 3
+        # Older installed versions have no quick-share endpoint.
+        try:
+            with urlopen(Request(origin+'/api/quick-share',headers=headers),timeout=5) as response:sharing=json.load(response)
+            if sharing.get('active') or sharing.get('streams'):return 3
+        except OSError:pass
         headers["Content-Type"] = "application/json"
         with urlopen(Request(origin+"/api/quit", data=b"{}", headers=headers), timeout=5) as response:
             json.load(response)
@@ -486,6 +585,7 @@ def main():
         pass
     finally:
         if server:
+            server.quickshare.stop()
             server.updater.stop_event.set()
             server.engine.cancel.set()
             server.engine.dup_cancel.set()

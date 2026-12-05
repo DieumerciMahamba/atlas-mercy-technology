@@ -36,8 +36,10 @@ try:
         request=Request(origin+'/api/'+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
         with urlopen(request,timeout=10) as response: return json.load(response)
     system=api('system')
-    assert system['version']=='2.2.0'
-    for file in ['index.html','style.css','modern.css','motion.css','app.js','toolkit.js','operations.js']:
+    assert system['version']=='3.0.0'
+    components=api('quick-share/components')
+    assert components['https'] and components['qr'] and not components['network_listener_started']
+    for file in ['index.html','style.css','modern.css','motion.css','app.js','toolkit.js','operations.js','workbench.js','workbench.css','interaction.js','interaction.css']:
         with urlopen(origin+'/'+file,timeout=10) as r: content=r.read()
         assert hashlib.sha256(content).digest()==hashlib.sha256((root/'web'/file).read_bytes()).digest(),file
     with tempfile.TemporaryDirectory(prefix='atlas-portable-') as tmp:
@@ -55,7 +57,7 @@ try:
         assert state['files']==2
         assert len(state['roots'])==2
         tasks=api('maintenance')
-        assert len(tasks['tasks'])==6
+        assert len(tasks['tasks'])>=6 and any(t['id']=='usb_format' for t in tasks['tasks'])
         preview=api('maintenance/preview',{'action':'system_verify'})
         assert preview['word']=='DIAGNOSTIQUER'
         try:api('maintenance/launch',{'token':preview['token'],'confirmation':'incorrect'})

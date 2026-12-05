@@ -1,12 +1,12 @@
-# Atlas 2 — Mercy Technology
+# Atlas 3 — Mercy Technology
 
-Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrôlé, performances, démarrage et maintenance Windows. Code source sous **licence MIT**. Le cœur est gratuit ; l’assistance, la formation et les déploiements peuvent être proposés séparément par Mercy Technology.
+Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrôlé, transferts, partage Wi-Fi, réseau SMB, impression, matériel, partitions USB et maintenance Windows. Code source sous **licence MIT**. Le cœur est gratuit ; l’assistance, la formation et les déploiements peuvent être proposés séparément par Mercy Technology.
 
 [Télécharger l’installateur Windows](https://github.com/DieumerciMahamba/atlas-mercy-technology/releases/latest) · [Code source](https://github.com/DieumerciMahamba/atlas-mercy-technology) · [Signaler un problème](https://github.com/DieumerciMahamba/atlas-mercy-technology/issues)
 
 ## Lancer l’application
 
-Téléchargez **Atlas-Setup-2.2.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation et n’ajoute pas Atlas au démarrage de Windows.
+Téléchargez **Atlas-Setup-3.0.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation et n’ajoute pas Atlas au démarrage de Windows.
 
 La désinstallation se fait depuis les applications Windows. Les mises à niveau conservent vos préférences et journaux. Une réparation en cours bloque la mise à niveau et la désinstallation jusqu’à sa fin ; aucun processus n’est arrêté de force.
 
@@ -14,9 +14,25 @@ La version portable reste disponible : ouvrez **Atlas/Atlas.exe** après extract
 
 Les premières distributions ne sont pas signées avec un certificat Authenticode. Les empreintes SHA-256 sont jointes aux fichiers de la Release.
 
-La version source se lance avec `python app.py`, avec Python **3.12 ou plus récent**, sans dépendance d’exécution supplémentaire. Le lanceur préfère l’exécutable s’il est présent.
+La version source se lance avec `python app.py`, avec Python **3.12 ou plus récent**, après `python -m pip install -r requirements-runtime.txt` (cryptography et qrcode). Le lanceur préfère l’exécutable s’il est présent.
 
-L’interface s’ouvre dans une fenêtre Microsoft Edge, ou le navigateur par défaut. Le moteur écoute exclusivement sur `127.0.0.1`, avec port aléatoire et secret de session. Une seule instance par installation est autorisée sous Windows. Utilisez **Quitter Atlas** pour arrêter le moteur ; fermer seulement la fenêtre permet de retrouver la session au prochain lancement.
+L’interface s’ouvre dans une fenêtre Microsoft Edge, ou le navigateur par défaut. Le moteur d’administration écoute exclusivement sur `127.0.0.1`, avec port aléatoire et secret de session. Une seule instance par installation est autorisée sous Windows. Utilisez **Quitter Atlas** pour arrêter le moteur ; fermer seulement la fenêtre permet de retrouver la session au prochain lancement.
+
+## Atelier du technicien et partage rapide
+
+- **Exploration directe** : dossiers locaux ou SMB, aperçu de textes/images, ouverture explicite de documents et sélection de fichiers/dossiers à transférer.
+- **Transferts** : copie ou déplacement, manifeste SQLite, quatre traitements parallèles, pause/reprise/arrêt, contrôle de l’espace et aucun écrasement. Les déplacements vérifient le SHA-256 avant suppression de la source.
+- **Partage rapide Wi-Fi** : session HTTPS temporaire, QR code et code d’accès, fichiers et textes téléphone ↔ PC et PC ↔ PC, boîte de réception et copie vers Word/Excel/PowerPoint. Le téléphone utilise son navigateur. Le certificat de session est local ; comparez son empreinte lorsqu’une confirmation du navigateur est demandée.
+- **Réseau & NAS** : partages SMB, lecteurs réseau montés, accès direct par chemin connu, analyses en lecture seule et création de partage chiffré via le service Windows vers un compte nominatif.
+- **Imprimantes** : files du spouleur local ou d’un serveur renseigné, pause/reprise/annulation de travaux après confirmation et publication d’imprimantes déjà installées.
+- **Matériel & pilotes** : périphériques présents, codes de problème, identifiants et versions des pilotes, détection Windows et accès aux pilotes facultatifs.
+- **Disques & partitions** : carte physique et assistants USB pour formatage, redimensionnement NTFS, nouvelle partition et GPT/MBR sur support vide. Le disque Windows est protégé.
+
+La migration NTFS → FAT/FAT32/exFAT nécessite une **sauvegarde vérifiée, un formatage confirmé séparément et une restauration**. Aucune conversion directe sans perte n’est promise. FAT32 refuse les fichiers de 4 Gio ou plus.
+
+Le partage inclut le **glisser-déposer**, les sélecteurs de fichiers/photos/caméra, les miniatures et la recherche dans la sélection. Le mode **Accès récurrent** mémorise les appareils après validation sur le PC, chiffre les clés avec Windows DPAPI et permet leur révocation. Les photos et textes reçus peuvent faire l’objet d’une demande d’impression, avec choix de l’imprimante et confirmation sur le PC. Les documents PDF/Office s’impriment depuis leur application Windows.
+
+Guides : [partage rapide téléphone et PC](docs/QUICK_SHARE.md) · [transferts, NAS, impression et disques](docs/TECHNICIAN.md). La réception réseau ne démarre jamais automatiquement à l’installation ou à l’ouverture d’Atlas. Elle se ferme après quinze minutes en mode temporaire ou à votre demande en mode récurrent.
 
 ## Stockage et périphériques
 
@@ -95,7 +111,7 @@ L’actualisation automatique peut être activée toutes les 5/15/30/60 minutes,
 
 Export **JSON** : résumé, diagnostics de stockage, 200 plus gros fichiers, historique, mesures et opérations de maintenance de session. Export **CSV** : 200 plus gros fichiers. Les chemins locaux et noms de processus peuvent être présents : choisissez ce que vous partagez. L’inventaire utilise un index temporaire sur disque, nettoyé à la fermeture normale du moteur ; les journaux de maintenance restent sur disque dans `.atlas/jobs`.
 
-Aucune télémétrie ni envoi automatique de rapport. Le canal OTA contacte GitHub pour rechercher et télécharger les mises à jour ; il n’envoie aucun inventaire de fichiers. Les liens de contact et de produits ouvrent les services externes uniquement à votre initiative. Les réparations Windows et analyses antivirus peuvent utiliser leurs services habituels.
+Aucune télémétrie ni envoi automatique de rapport. Les transferts SMB et les partages rapides envoient les fichiers/textes que vous choisissez vers les appareils que vous autorisez. Le canal OTA contacte GitHub pour rechercher et télécharger les mises à jour ; il n’envoie aucun inventaire de fichiers. Les liens de contact et de produits ouvrent les services externes uniquement à votre initiative. Les réparations Windows et analyses antivirus peuvent utiliser leurs services habituels.
 
 ## Mises à jour automatiques
 
@@ -121,13 +137,16 @@ Les descriptions de produits ont été vérifiées le **4 décembre 2026**. Tari
 ## Développement et compilation
 
 ```powershell
+python -m pip install -r requirements-runtime.txt
 python app.py
 python -m unittest discover -s tests -v
 node --check web/app.js
 node --check web/toolkit.js
+node --check web/workbench.js
+node --check web/phone.js
 ```
 
-Test d’interface facultatif : `python tests/check_ui.py` (Playwright et Edge requis). Il crée ses propres fichiers, vérifie les interactions et s’arrête avant toute réparation, analyse antivirus, vidange de Corbeille ou suppression personnelle. Les commandes de maintenance sont simulées dans les tests unitaires.
+Tests d’interface facultatifs : `python tests/check_ui.py` et `python tests/check_workbench_ui.py` (Playwright et Edge requis). Il crée ses propres fichiers, vérifie les interactions et s’arrête avant toute réparation, analyse antivirus, vidange de Corbeille ou suppression personnelle. Les commandes de maintenance sont simulées dans les tests unitaires.
 
 Compilation portable :
 

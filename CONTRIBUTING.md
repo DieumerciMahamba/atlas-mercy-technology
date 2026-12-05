@@ -10,9 +10,10 @@ Pour un problème de sécurité, utilisez les coordonnées de `SECURITY.md` plut
 
 ## Développer
 
-Python 3.12+, Windows 10/11 x64. Le moteur n’utilise que la bibliothèque standard.
+Python 3.12+, Windows 10/11 x64. L’inventaire utilise la bibliothèque standard ; le partage HTTPS/QR emploie les dépendances épinglées dans `requirements-runtime.txt`.
 
 ```powershell
+python -m pip install -r requirements-runtime.txt
 python app.py
 python -m unittest discover -s tests -v
 node --check web/app.js

@@ -4,6 +4,7 @@ python -m pip install --target .atlas/build-tools -r requirements-build.txt
 python -S build_windows.py
 """
 from pathlib import Path
+from importlib import metadata
 import shutil
 import sys
 
@@ -34,4 +35,11 @@ PyInstaller.__main__.run([
 ])
 for filename in ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md"):
     shutil.copy2(root/filename, root/"dist"/"Atlas"/filename)
+for package in ('cryptography','qrcode','cffi','pycparser','colorama'):
+    distribution=metadata.distribution(package)
+    for entry in distribution.files or []:
+        if 'license' in str(entry).lower() and distribution.locate_file(entry).is_file():
+            target=root/'dist/Atlas/licenses'/package/Path(str(entry)).name
+            target.parent.mkdir(parents=True,exist_ok=True)
+            shutil.copy2(distribution.locate_file(entry),target)
 print("Exécutable prêt :", root / "dist" / "Atlas" / "Atlas.exe")

@@ -1,3 +1,3 @@
 """Atlas — analyse locale et nettoyage contrôlé du stockage."""
 
-__version__ = "2.2.0"
+__version__ = "3.0.0"

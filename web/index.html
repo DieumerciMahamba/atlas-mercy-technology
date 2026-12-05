@@ -9,8 +9,12 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/modern.css">
   <link rel="stylesheet" href="/motion.css">
+  <link rel="stylesheet" href="/workbench.css">
+  <link rel="stylesheet" href="/interaction.css">
   <script defer src="/toolkit.js"></script>
   <script defer src="/operations.js"></script>
+  <script defer src="/workbench.js"></script>
+  <script defer src="/interaction.js"></script>
   <script defer src="/app.js"></script>
 </head>
 <body>
@@ -22,6 +26,10 @@
     <nav aria-label="Navigation principale">
       <button class="nav-item active" data-page="overview"><span data-icon="dashboard"></span>Vue d’ensemble</button>
       <button class="nav-item" data-page="explorer"><span data-icon="folder"></span>Explorateur<span class="nav-count" id="files-badge"></span></button>
+      <button class="nav-item" data-page="browser"><span data-icon="folder"></span>Exploration directe</button>
+      <button class="nav-item" data-page="transfers"><span data-icon="copy"></span>Transferts</button>
+      <button class="nav-item" data-page="quickshare"><span data-icon="arrow-up-right"></span>Partage rapide Wi-Fi</button>
+      <button class="nav-item" data-page="network"><span data-icon="monitor"></span>Réseau & NAS</button>
       <button class="nav-item" data-page="cleanup"><span data-icon="sparkles"></span>Nettoyage<span class="badge-dot" id="clean-dot" hidden></span></button>
       <button class="nav-item" data-page="recycle"><span data-icon="trash"></span>Corbeille</button>
       <button class="nav-item" data-page="duplicates"><span data-icon="copy"></span>Doublons</button>
@@ -30,6 +38,9 @@
     </nav>
     <div class="nav-label second-label">BOÎTE À OUTILS</div>
     <nav aria-label="Outils">
+      <button class="nav-item" data-page="partitions"><span data-icon="drive"></span>Disques & partitions</button>
+      <button class="nav-item" data-page="printers"><span data-icon="file"></span>Imprimantes & files</button>
+      <button class="nav-item" data-page="hardware"><span data-icon="settings"></span>Matériel & pilotes</button>
       <button class="nav-item" data-page="performance"><span data-icon="chart"></span>Performances</button>
       <button class="nav-item" data-page="startup"><span data-icon="power"></span>Démarrage</button>
       <button class="nav-item" data-page="security"><span data-icon="shield"></span>Sécurité & antivirus</button>
@@ -43,7 +54,7 @@
     <div class="sidebar-bottom">
       <div class="sidebar-drive"><div><span data-icon="drive"></span><b id="side-drive-label">Disque local</b><span class="live-dot"></span></div><div class="mini-track"><span id="side-drive-bar"></span></div><p id="side-drive-text">Lecture du stockage…</p></div>
       <button class="privacy-button" id="privacy-button"><span data-icon="shield"></span><span>Vos fichiers restent ici<small>Fichiers locaux · sans compte</small></span><span data-icon="arrow-up-right"></span></button>
-      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v2.2</small></button>
+      <button class="quit-button" id="quit-button"><span data-icon="power"></span>Quitter Atlas <small>v3.0</small></button>
     </div>
   </aside>
   <div class="app-shell">
@@ -54,7 +65,7 @@
     <main id="main" tabindex="-1"></main>
     <footer><span><i></i>LOCAL · OPEN SOURCE</span><button data-page="about">Conçu par Mercy Technology</button><button id="footer-help">Comprendre les résultats <span data-icon="arrow-up-right"></span></button></footer>
   </div>
-  <div class="selection-bar" id="selection-bar" hidden><span class="selection-icon" data-icon="check"></span><div><b id="selection-count"></b><small id="selection-size"></small></div><button class="text-button" id="clear-selection">Désélectionner</button><button class="button primary" id="review-selection"><span data-icon="trash"></span>Examiner la sélection</button></div>
+  <div class="selection-bar" id="selection-bar" hidden><span class="selection-icon" data-icon="check"></span><div><b id="selection-count"></b><small id="selection-size"></small></div><button class="text-button" id="clear-selection">Désélectionner</button><button class="button" data-action="wb-transfer-selection" data-mode="copy">Copier</button><button class="button" data-action="wb-transfer-selection" data-mode="move">Déplacer</button><button class="button" data-action="wb-share-selection">Partager</button><button class="button primary" id="review-selection"><span data-icon="trash"></span>Examiner la sélection</button></div>
   <dialog id="modal" aria-labelledby="modal-title"><div id="modal-content"></div></dialog>
   <div id="toasts" class="toasts" aria-live="polite"></div>
 </body>

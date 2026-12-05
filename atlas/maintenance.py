@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 
 from atlas.engine import APP_ROOT, contained, drives
+from atlas import technician
 
 TASKS = {
     "system_verify": {"title": "Vérifier les fichiers Windows", "description": "SFC /verifyonly contrôle les fichiers système sans réparation.", "word": "DIAGNOSTIQUER", "changes": False},
@@ -25,12 +26,18 @@ TASKS = {
 }
 
 
-def commands_for(action, drive=""):
+TASKS.update(technician.TASKS)
+
+
+def commands_for(action, drive="", params=None):
     if action not in TASKS:
         raise ValueError("Action de maintenance inconnue.")
     if TASKS[action].get("drive") and not re.fullmatch(r"[A-Z]:", drive):
         raise ValueError("Volume Windows invalide.")
     system = Path(os.environ.get("WINDIR", r"C:\Windows")) / "System32"
+    if action in technician.TASKS:
+        script=technician.script(action,params)
+        return [[str(system/'WindowsPowerShell/v1.0/powershell.exe'),'-NoProfile','-NonInteractive','-EncodedCommand',base64.b64encode(script.encode('utf-16le')).decode('ascii')]]
     commands = {
         "system_verify": [[str(system/"sfc.exe"), "/verifyonly"]],
         "image_check": [[str(system/"Dism.exe"), "/Online", "/Cleanup-Image", "/ScanHealth"]],
@@ -54,7 +61,10 @@ def run_job(request_path):
     if not contained(str(request_path), str(allowed)) or request_path.name != "request.json" or not re.fullmatch(r"[a-f0-9]{32}", request_path.parent.name):
         raise ValueError("Demande de maintenance hors du répertoire autorisé.")
     data = json.loads(request_path.read_text(encoding="utf-8"))
-    command_list = commands_for(data.get("action"), data.get("drive", ""))
+    try:command_list = commands_for(data.get("action"), data.get("drive", ""),data.get('params'))
+    except (ValueError,OSError) as exc:
+        write_json(request_path.with_name('status.json'),{'status':'error','error':str(exc),'finished':time.time()})
+        return
     if os.name != "nt" or not ctypes.windll.shell32.IsUserAnAdmin():
         write_json(request_path.with_name("status.json"), {"status": "error", "error": "Droits administrateur requis.", "finished": time.time()})
         return
@@ -68,7 +78,7 @@ def run_job(request_path):
             output = request_path.with_name(f"step-{i+1}.log")
             with output.open("wb") as file:
                 result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=file, stderr=subprocess.STDOUT, creationflags=subprocess.CREATE_NO_WINDOW, timeout=7200)
-            state["results"].append({"command": " ".join([Path(cmd[0]).name]+cmd[1:]), "exit_code": result.returncode})
+            state["results"].append({"command": TASKS[data['action']]['title'] if data['action'] in technician.TASKS else " ".join([Path(cmd[0]).name]+cmd[1:]), "exit_code": result.returncode})
             # Exit code alone does not prove SFC found no corruption. Preserve the full output.
             if result.returncode != 0:
                 state["status"] = "reboot_required" if result.returncode == 3010 else "review"
@@ -135,10 +145,11 @@ class Maintenance:
                 items.append(item)
             return {"tasks": [{"id": k, **v} for k, v in TASKS.items()], "jobs": items, "active": any(j["status"] in {"starting", "running", "elevation"} for j in items)}
 
-    def preview(self, action, drive=""):
+    def preview(self, action, drive="", params=None):
         if os.name != "nt":
             raise ValueError("Maintenance disponible sous Windows.")
-        commands = commands_for(action, drive)
+        spec,target=technician.prepare(action,params or {}) if action in technician.TASKS else (None,'')
+        commands = commands_for(action, drive,spec)
         if TASKS[action].get("drive"):
             known = {d["path"].rstrip("\\").upper() for d in drives()}
             kind = ctypes.windll.kernel32.GetDriveTypeW(drive+"\\")
@@ -151,8 +162,9 @@ class Maintenance:
             self.plans = {k: v for k, v in self.plans.items() if v["expires"] > time.time()}
             if len(self.plans) >= 20:
                 self.plans.pop(next(iter(self.plans)))
-            self.plans[token] = {"action": action, "drive": drive, "expires": time.time()+120}
+            self.plans[token] = {"action": action, "drive": drive, "params":spec,"expires": time.time()+120}
         display = ["Start-MpScan -ScanType QuickScan (Microsoft Defender)"] if action == "antivirus_quick" else [" ".join([Path(c[0]).name]+c[1:]) for c in commands]
+        if spec:display=[TASKS[action]['title'],target]
         return {"token": token, **TASKS[action], "commands": display, "drive": drive}
 
     def launch(self, token, word):
@@ -165,7 +177,7 @@ class Maintenance:
             identifier = secrets.token_hex(16)
             folder = self.directory / identifier
             folder.mkdir(parents=True)
-            write_json(folder/"request.json", {"action": plan["action"], "drive": plan["drive"], "created": time.time()})
+            write_json(folder/"request.json", {"action": plan["action"], "drive": plan["drive"], 'params':plan.get('params'),"created": time.time()})
             job = {"id": identifier, "title": TASKS[plan["action"]]["title"], "created": time.time(), "status": "elevation", "folder": folder}
             self.jobs.insert(0, job)
             threading.Thread(target=self._launch, args=(job,), daemon=True).start()

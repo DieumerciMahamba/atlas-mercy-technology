@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import hashlib
 import os
+import re
 import secrets
 import shutil
 import sqlite3
@@ -48,12 +49,14 @@ def is_link(st: os.stat_result) -> bool:
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & REPARSE)
 
 
-def local_path(value: str) -> str:
+def local_path(value: str, allow_network=False) -> str:
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
         raise ValueError("Indiquez un dossier local valide.")
     p = os.path.abspath(os.path.expanduser(value.strip()))
-    if os.name == "nt" and (p.startswith("\\\\") or p.startswith("\\\\?")):
-        raise ValueError("Les chemins réseau et les chemins de périphériques sont exclus.")
+    if os.name == "nt" and p.startswith("\\\\"):
+        parts=p[2:].split('\\')
+        if not allow_network or p.startswith(('\\\\?','\\\\.')) or len(parts)<2 or not re.fullmatch(r'[\w.-]+',parts[0]) or not parts[1] or parts[1].endswith('$'):
+            raise ValueError("Choisissez un partage SMB explicite dans l’espace Réseau. Les chemins de périphériques et partages administratifs sont exclus.")
     if not os.path.isdir(p):
         raise ValueError("Ce dossier n’existe pas ou n’est pas accessible.")
     # Reject a root reached through a junction or symbolic link as well.
@@ -163,6 +166,7 @@ class Inventory:
         self.dup_worker = None
         self.generation = ""
         self.cleaning = False
+        self.network_roots=[]
         self._reset()
 
     def close(self):
@@ -200,11 +204,11 @@ class Inventory:
         self.duplicate = {"status": "idle", "checked": 0, "total": 0, "bytes_read": 0, "groups": [], "reclaimable": 0, "errors": 0}
         self.stats_cache = {"categories": [], "cleanup": []}
 
-    def start(self, root):
+    def start(self, root, allow_network=False):
         values = root if isinstance(root, list) else [root]
         if not values or len(values) > 32:
             raise ValueError("Choisissez entre 1 et 32 dossiers ou disques.")
-        roots = list(dict.fromkeys(local_path(p) for p in values))
+        roots = list(dict.fromkeys(local_path(p,allow_network=allow_network) for p in values))
         roots = [p for p in roots if not any(p != other and contained(p, other) for other in roots)]
         with self.lock:
             if self.cleaning or (self.worker and self.worker.is_alive()) or (self.dup_worker and self.dup_worker.is_alive()):
@@ -212,6 +216,7 @@ class Inventory:
             self._reset()
             self.plans.clear()
             self.generation = secrets.token_hex(12)
+            self.network_roots=[p for p in roots if p.startswith('\\\\') or os.name=='nt' and ctypes.windll.kernel32.GetDriveTypeW(Path(p).anchor)==4]
             self.cancel.clear()
             self.paused.clear()
             self.state.update(status="scanning", root=roots[0], roots=roots, current=roots[0], started=time.time())
@@ -326,6 +331,7 @@ class Inventory:
                                 elif stat.S_ISREG(st.st_mode):
                                     cleanup = self.policy.cleanup_kind(entry.path, st.st_mtime)
                                     protected = self.policy.protected_reason(entry.path, cleanup)
+                                    if any(contained(entry.path,root) for root in self.network_roots):protected='Réseau : analyse en lecture seule, nettoyage sur le serveur'
                                     if protected or attrs & 4:
                                         exclude(entry.path, protected or "Fichier marqué système par Windows", "file")
                                         if len(excluded_rows) >= 400:
@@ -494,8 +500,10 @@ class Inventory:
             self.dup_worker.start()
         return {"ok": True}
 
-    def _validated(self, row):
+    def _validated(self, row, mutating=False):
         path = row["path"]
+        if mutating and os.name=='nt' and (path.startswith('\\\\') or ctypes.windll.kernel32.GetDriveTypeW(Path(path).anchor)==4):
+            raise ValueError('Nettoyage réseau désactivé : utilisez les transferts vérifiés et les règles du serveur.')
         if not self.in_scope(path):
             raise ValueError("Fichier hors du périmètre analysé.")
         current = Path(path)
@@ -560,7 +568,7 @@ class Inventory:
             accepted, rejected = [], []
             for row in rows:
                 try:
-                    self._validated(row)
+                    self._validated(row,mutating=True)
                     kind = self.policy.cleanup_kind(row["path"], row["mtime"])
                     reason = self.policy.protected_reason(row["path"], kind)
                     if reason:
@@ -599,7 +607,7 @@ class Inventory:
         try:
             for row in plan["rows"]:
                 try:
-                    self._validated(row)
+                    self._validated(row,mutating=True)
                     kind = self.policy.cleanup_kind(row["path"], row["mtime"])
                     reason = self.policy.protected_reason(row["path"], kind)
                     if reason:

@@ -19,7 +19,7 @@ with zipfile.ZipFile(binary_zip,"w",zipfile.ZIP_DEFLATED,compresslevel=6) as arc
         if path.is_file() and '.atlas' not in path.relative_to(portable).parts:
             archive.write(path,Path('Atlas')/path.relative_to(portable))
 with zipfile.ZipFile(source_zip,"w",zipfile.ZIP_DEFLATED,compresslevel=6) as archive:
-    files=[root/name for name in ('.gitignore','.gitattributes','app.py','build_windows.py','requirements-build.txt','Lancer Atlas.cmd','README.md','LICENSE','THIRD_PARTY_NOTICES.md','CONTRIBUTING.md','SECURITY.md')]
+    files=[root/name for name in ('.gitignore','.gitattributes','app.py','build_windows.py','requirements-build.txt','requirements-runtime.txt','Lancer Atlas.cmd','README.md','LICENSE','THIRD_PARTY_NOTICES.md','CONTRIBUTING.md','SECURITY.md')]
     for directory in ('atlas','web','assets','tests','scripts','installer','docs','.github'):
         files.extend(path for path in (root/directory).rglob('*') if path.is_file() and '__pycache__' not in path.parts and path.suffix in {'.py','.js','.css','.html','.svg','.ico','.iss','.txt','.md','.yml','.yaml','.json','.ps1'})
     for path in files:
