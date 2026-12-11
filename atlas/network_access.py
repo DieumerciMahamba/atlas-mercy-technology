@@ -13,7 +13,7 @@ from atlas.network import local_interfaces,authorized_range
 
 GROUP='Atlas Mercy Technology - network access'
 ACCESS_TASKS={
- 'access_allow':{'title':'Autoriser un service sur le réseau choisi','description':'Ajoute une règle entrante Atlas limitée à un service, une interface, une plage IPv4 et un profil privé/domaine. Le pare-feu reste actif. Une politique ou règle de blocage peut toujours interdire le trafic.','word':'AUTORISER','changes':True},
+ 'access_allow':{'title':'Autoriser un service sur le réseau choisi','description':'Ajoute une règle entrante limitée au service, à l’interface, à la plage IPv4 et au profil Windows choisis. Sur un profil public, seul le programme Atlas peut être autorisé. Le pare-feu reste actif ; une politique ou règle de blocage peut toujours interdire le trafic.','word':'AUTORISER','changes':True},
  'access_remove':{'title':'Retirer une autorisation pare-feu Atlas','description':'Retire uniquement cette règle créée par Atlas. Les règles Windows ou de l’entreprise restent en place ; cette action seule ne garantit pas la fermeture du service.','word':'RETIRER','changes':True},
  'access_rdp_on':{'title':'Activer la réception RDP avec NLA','description':'Autorise l’hébergement RDP sur ce PC compatible avec authentification réseau obligatoire. Les droits des comptes et la règle pare-feu sont gérés séparément. Les paramètres antérieurs sont inscrits au journal.','word':'ACTIVER','changes':True},
  'access_rdp_off':{'title':'Désactiver la réception RDP','description':'Refuse les nouvelles connexions RDP à ce PC. Peut empêcher une assistance ultérieure ; ne termine pas de force les sessions en cours.','word':'DESACTIVER','changes':True},
@@ -60,15 +60,15 @@ class NetworkAccess:
 
 def validate_allow(data):
     kind=data.get('kind');profile=data.get('profile','Private')
-    if kind not in {'rdp','smb','quickshare'} or profile not in {'Private','Domain'}:raise ValueError('Choisissez RDP, SMB ou le partage Atlas, sur un profil privé/domaine.')
+    if kind not in {'rdp','smb','quickshare','quickdiscover'} or profile not in {'Private','Domain','Public'} or profile=='Public' and kind not in {'quickshare','quickdiscover'}:raise ValueError('RDP et SMB exigent un profil privé/domaine. Seul Atlas peut être autorisé de façon ciblée sur un réseau public.')
     try:network=ipaddress.ip_network(data.get('remote',''),strict=False);local=ipaddress.ip_address(data.get('local',''))
     except ValueError:raise ValueError('Adresses IPv4 invalides.') from None
     from atlas.network import PRIVATE
     if network.version!=4 or local.version!=4 or not any(network.subnet_of(v) for v in PRIVATE) or not any(local in v for v in PRIVATE) or network.num_addresses>1024:raise ValueError('Une plage IPv4 privée de 1024 adresses maximum est requise.')
-    port={'rdp':3389,'smb':445}.get(kind,data.get('port'))
+    port={'rdp':3389,'smb':445,'quickdiscover':37947}.get(kind,data.get('port'))
     if type(port) is not int or not 1024<=port<=65535 and port!=445:raise ValueError('Port de service invalide.')
-    if kind=='quickshare' and port in {3389,445}:raise ValueError('Port de partage Atlas invalide.')
-    program=os.path.abspath(sys.executable) if kind=='quickshare' else ''
+    if kind=='quickshare' and port in {3389,445,37947}:raise ValueError('Port de partage Atlas invalide.')
+    program=os.path.abspath(sys.executable) if kind in {'quickshare','quickdiscover'} else ''
     canonical=f'{kind}|{local}|{network}|{profile}|{port}|{program}'
     return {'kind':kind,'profile':profile,'remote':str(network),'local':str(local),'port':port,'program':program,'rule':'Atlas-Mercy-'+hashlib.sha256(canonical.encode()).hexdigest()[:24]}
 
@@ -79,7 +79,8 @@ def prepare_access(action,data):
         if data.get('authorized') is not True:raise ValueError('Confirmez votre autorisation d’administrer ce réseau.')
         spec=validate_allow(data);interfaces=local_interfaces();authorized_range(spec['remote'],interfaces)
         if not any(i['address']==spec['local'] and ipaddress.ip_network(spec['remote']).subnet_of(ipaddress.ip_network(i['network'])) for i in interfaces):raise ValueError('Choisissez l’interface connectée à cette plage.')
-        return {'action':action,**spec},f"{spec['kind']} · TCP {spec['port']} · interface {spec['local']} · clients {spec['remote']} · profil {spec['profile']}"
+        protocol='UDP' if spec['kind']=='quickdiscover' else 'TCP'
+        return {'action':action,**spec},f"{spec['kind']} · {protocol} {spec['port']} · interface {spec['local']} · clients {spec['remote']} · profil {spec['profile']}"
     if action=='access_remove':
         if not re.fullmatch(r'Atlas-Mercy-[a-f0-9]{24}',str(data.get('rule',''))):raise ValueError('Règle Atlas invalide.')
         return {'action':action,'rule':data['rule']},data['rule']
@@ -101,7 +102,7 @@ def access_script(action,spec):
 $ip=Get-NetIPAddress -IPAddress $a.local -AddressFamily IPv4 -ErrorAction Stop
 if([string]$ip.AddressState -ne 'Preferred'){throw 'Interface non connectee'}
 $connection=Get-NetConnectionProfile -InterfaceIndex $ip.InterfaceIndex -ErrorAction Stop
-$category=if($a.profile -eq 'Domain'){'DomainAuthenticated'}else{'Private'}
+$category=if($a.profile -eq 'Domain'){'DomainAuthenticated'}elseif($a.profile -eq 'Public'){'Public'}else{'Private'}
 if([string]$connection.NetworkCategory -ne $category){throw 'Profil reseau different : aucun changement automatique du reseau public'}
 $profile=Get-NetFirewallProfile -Name $a.profile -PolicyStore ActiveStore
 if([string]$profile.Enabled -ne 'True' -or [string]$profile.AllowLocalFirewallRules -eq 'False' -or [string]$profile.AllowInboundRules -eq 'False'){throw 'Pare-feu inactif ou politique interdisant les regles locales : administrateur requis'}
@@ -111,8 +112,9 @@ if([int]$parts[1] -lt [int]$ip.PrefixLength -or ((Number-IP $parts[0]) -band $ma
 if($a.kind -eq 'rdp'){$tcp=Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp';if($tcp.PortNumber -ne 3389){throw 'Port RDP personnalise : utiliser la politique administrateur'}}
 $existing=Get-NetFirewallRule -Name $a.rule -PolicyStore PersistentStore -ErrorAction SilentlyContinue
 if($existing){throw 'Cette regle existe deja ; relisez son etat puis retirez-la avant de la recreer'}
-$params=@{Name=$a.rule;DisplayName=('Atlas - '+$a.kind+' - '+$a.remote);Group='Atlas Mercy Technology - network access';Direction='Inbound';Action='Allow';Enabled='True';Protocol='TCP';LocalPort=[int]$a.port;LocalAddress=$a.local;RemoteAddress=$a.remote;Profile=$a.profile;EdgeTraversalPolicy='Block';PolicyStore='PersistentStore'}
-if($a.kind -eq 'quickshare'){$params.Program=$a.program}
+$protocol=if($a.kind -eq 'quickdiscover'){'UDP'}else{'TCP'}
+$params=@{Name=$a.rule;DisplayName=('Atlas - '+$a.kind+' - '+$a.remote);Group='Atlas Mercy Technology - network access';Direction='Inbound';Action='Allow';Enabled='True';Protocol=$protocol;LocalPort=[int]$a.port;LocalAddress=$a.local;RemoteAddress=$a.remote;Profile=$a.profile;EdgeTraversalPolicy='Block';PolicyStore='PersistentStore'}
+if($a.kind -in @('quickshare','quickdiscover')){$params.Program=$a.program}
 if($a.kind -eq 'rdp'){$params.Service='TermService'}
 if($a.kind -eq 'smb'){$params.Program='System'}
 New-NetFirewallRule @params -ErrorAction Stop|Select-Object Name,Enabled,Profile,Action|Format-List

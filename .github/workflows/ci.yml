@@ -31,3 +31,4 @@ jobs:
           node --check web/interaction.js
           node --check web/resilience.js
           node --check web/access.js
+          node --check web/share.js

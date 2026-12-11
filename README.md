@@ -6,7 +6,7 @@ Boîte à outils locale pour Windows 10/11 64 bits : stockage, nettoyage contrô
 
 ## Lancer l’application
 
-Téléchargez **Atlas-Setup-4.0.1-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation. Le démarrage avec Windows s'active séparément dans **Assistant en arrière-plan**.
+Téléchargez **Atlas-Setup-4.1.0-x64.exe** depuis la dernière Release et ouvrez-le. L’assistant français/anglais installe l’application pour votre compte, ajoute un raccourci au menu Démarrer et propose un raccourci Bureau. **Python et toutes les dépendances sont inclus.** L’installation ne lance aucune réparation. Le démarrage avec Windows s'active séparément dans **Assistant en arrière-plan**.
 
 La désinstallation se fait depuis les applications Windows. Les mises à niveau conservent vos préférences et journaux. Une réparation en cours bloque la mise à niveau et la désinstallation jusqu’à sa fin ; aucun processus n’est arrêté de force.
 
@@ -19,6 +19,8 @@ La version source se lance avec `python app.py`, avec Python **3.12 ou plus réc
 L’interface s’ouvre dans une fenêtre Microsoft Edge, ou le navigateur par défaut. Le moteur d’administration écoute exclusivement sur `127.0.0.1`, avec port aléatoire et secret de session. Une seule instance par installation est autorisée sous Windows. Utilisez **Quitter Atlas** pour arrêter le moteur ; fermer seulement la fenêtre permet de retrouver la session au prochain lancement.
 
 ## Nouveautés d'Atlas 4
+
+Depuis **4.1**, le partage propose trois parcours (téléphone, point d'accès mobile, deux PC), une sélection d'interface nommée et un diagnostic de connexion. Windows fournit l'adresse réelle : Atlas ne crée pas d'adresse IP artificielle. Les réceptions Atlas sont recherchées par interface ; le téléphone ouvre simplement le QR code. Les autorisations ciblées de pare-feu peuvent être préparées depuis ce même écran, y compris pour Atlas seul sur un point d'accès classé public. Voir [le partage et ses limites réseau](docs/QUICK_SHARE.md).
 
 - **Sauvegarde & synchro** : coffres chiffrés avec versions, restauration sans écrasement et plans manuels ou automatiques vers un disque/serveur SMB. Synchronisation à sens unique avec historique et conflits conservés. Voir [le guide des sauvegardes](docs/BACKUP.md).
 - **Mémoire vive** : pression réelle, historique et applications gourmandes, fermeture propre confirmée, allègement ponctuel et trois services facultatifs avec effets expliqués. Aucun arrêt forcé.

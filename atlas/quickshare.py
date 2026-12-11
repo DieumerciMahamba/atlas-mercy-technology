@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import datetime
 import hashlib
 import hmac
@@ -23,9 +24,11 @@ from urllib.parse import parse_qs,urlsplit,quote
 from atlas.filesystem import checked_path,fingerprint,stat_fingerprint
 from atlas.engine import APP_ROOT
 from atlas.device_trust import DeviceTrust
+from atlas.share_network import ShareNetwork
 
 NETWORKS=tuple(ipaddress.ip_network(x) for x in ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'))
 DISCOVERY_PORT=37947
+SHARE_PORT=38443
 WEB_ROOT=Path(getattr(sys,'_MEIPASS',APP_ROOT))/'web'
 
 
@@ -100,6 +103,11 @@ class ShareHandler(BaseHTTPRequestHandler):
             if not self.origin_valid():return self.reply({'error':'Origine refusée.'},403)
             if self.session['stopped'] or time.time()>=self.session['expires']:return self.reply({'error':'Session expirée.'},410)
             parsed=urlsplit(self.path)
+            if parsed.path=='/health':return self.reply({'atlas':'share-v1'})
+            if parsed.path=='/':
+                with self.server.manager.lock:
+                    self.session['visitors'][self.client_address[0]]=time.time()
+                    if len(self.session['visitors'])>32:self.session['visitors'].pop(next(iter(self.session['visitors'])))
             if parsed.path in {'/','/phone.js','/phone.css'}:
                 name={'/':'phone.html','/phone.js':'phone.js','/phone.css':'phone.css'}[parsed.path]
                 return self.reply((WEB_ROOT/name).read_bytes(),mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8'}[Path(name).suffix])
@@ -270,8 +278,11 @@ class ShareHandler(BaseHTTPRequestHandler):
 
 class ShareServer(ThreadingHTTPServer):
     daemon_threads=True
-    allow_reuse_address=True
+    allow_reuse_address=os.name!='nt'
     request_queue_size=8
+    def server_bind(self):
+        if os.name=='nt':self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
     def __init__(self,*args,**kwargs):
         self.connections=threading.BoundedSemaphore(24)
         self.clients=set();self.clients_lock=threading.Lock()
@@ -296,21 +307,26 @@ class ShareServer(ThreadingHTTPServer):
             try:client.close()
             except OSError:pass
     def handle_error(self,request,client_address):
-        pass  # Do not leak client data or capabilities into server tracebacks.
+        with self.manager.lock:self.session['connection_failures']+=1
 
 
 class QuickShare:
     def __init__(self,directory):
         self.directory=Path(directory);self.lock=threading.RLock();self.server=None;self.session=None;self.sender={'status':'idle'};self.peers=[];self.discovery=None;self.sender_cancel=threading.Event()
         self.trust=DeviceTrust(self.directory)
+        self.network=ShareNetwork();self.discovery_state={'status':'idle','error':'','interfaces':0};self.diagnostic={'status':'idle'};self.diagnostic_worker=None
 
     def snapshot(self):
         with self.lock:
             session=self.session
-            common={'devices':self.trust.snapshot(),'trust_error':self.trust.error}
+            network=self.network.snapshot(autorefresh=bool(session and not session['stopped']))
+            changed=bool(session and network['status']=='complete' and network.get('updated',0)>session.get('started',0) and not any(i['address']==session['address'] for i in network['interfaces']))
+            common={'devices':self.trust.snapshot(),'trust_error':self.trust.error,'network':network,'network_changed':changed,'discovery':dict(self.discovery_state),'diagnostic':dict(self.diagnostic)}
+            if session:common.update(address=session['address'],port=session['port'],visitors=[{'address':ip,'seen':seen} for ip,seen in session['visitors'].items()],connection_failures=session['connection_failures'])
+            if changed:common['url']=''
             if not session:return {'active':False,'addresses':local_addresses(),'sender':dict(self.sender),'peers':self.peers,**common}
             active=not session['stopped'] and time.time()<session['expires']
-            return {'active':active,'addresses':local_addresses(),'url':session['url'] if active else '', 'pin':session['pin'] if active else '', 'fingerprint':session['fingerprint'],'expires':session['expires'],'destination':session['destination'],'received_bytes':session['received_bytes'],'in_flight_bytes':session['in_flight_bytes'],'streams':session['streams'],'files':list(session['files']),'texts':list(session['texts']),'pairs':[{k:p[k] for k in ('id','name','ip','status','remember')} for p in session['pairs'].values() if p['expires']>time.time()],'offered_text':session['offered_text'],'offers':[{'name':v['name'],'size':v['size']} for v in session['offers'].values()],'sent':session['sent'],'quota':session['quota'],'sender':dict(self.sender),'peers':list(self.peers),'discovery_error':session.get('discovery_error',''),'persistent':session.get('persistent',False),'print_requests':list(session['print_requests']),**common}
+            return {'active':active,'addresses':local_addresses(),'url':session['url'] if active else '', 'pin':session['pin'] if active else '', 'fingerprint':session['fingerprint'],'expires':session['expires'],'destination':session['destination'],'received_bytes':session['received_bytes'],'in_flight_bytes':session['in_flight_bytes'],'streams':session['streams'],'files':list(session['files']),'texts':list(session['texts']),'pairs':[{k:p[k] for k in ('id','name','ip','status','remember')} for p in session['pairs'].values() if p['status']=='approved' or p['expires']>time.time()],'offered_text':session['offered_text'],'offers':[{'name':v['name'],'size':v['size']} for v in session['offers'].values()],'sent':session['sent'],'quota':session['quota'],'sender':dict(self.sender),'peers':list(self.peers),'discovery_error':session.get('discovery_error',''),'persistent':session.get('persistent',False),'print_requests':list(session['print_requests']),**common}
 
     @staticmethod
     def components():
@@ -323,9 +339,13 @@ class QuickShare:
             context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.load_cert_chain(cert,key)
         return {'https':True,'qr':bool(code.get_matrix()),'network_listener_started':False}
 
-    def start(self,destination,address,quota=10*1024**3,paths=None,persistent=False):
+    def start(self,destination,address=None,quota=10*1024**3,paths=None,persistent=False):
+        network=self.network.snapshot()
+        if not address:
+            if network['status']!='complete' or not network['recommended']:raise ValueError('Actualisez les réseaux puis choisissez le Wi-Fi ou le point d’accès connecté.')
+            address=network['recommended']
         address=private_ip(address)
-        if address not in local_addresses():raise ValueError('Choisissez une adresse de cet ordinateur.')
+        if address not in local_addresses() and not any(i['address']==address for i in network['interfaces']):raise ValueError('Cette adresse n’est plus celle de cet ordinateur. Actualisez les réseaux.')
         target=checked_path(destination,write=True)
         if not target.is_dir() or str(target).startswith('\\\\'):raise ValueError('Choisissez un dossier local personnel de réception.')
         if type(quota) is not int or not 1024**2<=quota<=100*1024**3:raise ValueError('Quota de session invalide (1 Mio à 100 Gio).')
@@ -345,7 +365,11 @@ class QuickShare:
                 cert,key,digest=certificate(folder,address,days=365 if persistent else 0)
                 identity={}
             context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER);context.minimum_version=ssl.TLSVersion.TLSv1_2;context.load_cert_chain(cert,key)
-            server=ShareServer((address,identity.get('port',0)),ShareHandler);server.socket=context.wrap_socket(server.socket,server_side=True,do_handshake_on_connect=False)
+            try:server=ShareServer((address,identity.get('port',SHARE_PORT)),ShareHandler)
+            except OSError as exc:
+                if exc.errno not in {98,10048} and getattr(exc,'winerror',None)!=10048:raise
+                server=ShareServer((address,0),ShareHandler)
+            server.socket=context.wrap_socket(server.socket,server_side=True,do_handshake_on_connect=False)
             if persistent:
                 self.trust.data['identity']={'address':address,'port':server.server_port,'certificate':base64.b64encode(cert.read_bytes()).decode(),'key':base64.b64encode(key.read_bytes()).decode(),'fingerprint':digest,'expires':identity.get('expires',time.time()+365*86400)}
                 try:self.trust.save()
@@ -355,7 +379,8 @@ class QuickShare:
             key.unlink(missing_ok=True);cert.unlink(missing_ok=True)
             origin=f'https://{address}:{server.server_port}'
             session={'destination':str(target),'address':address,'port':server.server_port,'expires':time.time()+900,'pin':str(secrets.randbelow(1000000)).zfill(6),'invite':secrets.token_urlsafe(32),'fingerprint':digest,'tokens':set(),'pairs':{},'tickets':{},'attempts':{},'bad_attempts':0,'stopped':False,'reserved':0,'streams':0,'received_bytes':0,'in_flight_bytes':0,'quota':quota,'files':[],'texts':[],'offers':offers,'offered_text':'','sent':0,'folder':folder}
-            session.update(persistent=persistent,device_tokens={},print_requests=[])
+            session.update(persistent=persistent,device_tokens={},print_requests=[],visitors={},connection_failures=0,started=time.time())
+            self.diagnostic={'status':'idle'}
             if persistent:session['expires']=self.trust.data['identity']['expires']
             session['url']=origin+'/#invite='+session['invite']+'&fp='+digest
             server.session=session;server.manager=self;server.slots=threading.BoundedSemaphore(2);server.origin=origin;server.authority=f'{address}:{server.server_port}'
@@ -429,6 +454,7 @@ class QuickShare:
     def qr(self):
         state=self.snapshot()
         if not state['active']:raise ValueError('Aucune session à scanner.')
+        if state['network_changed']:raise ValueError('Le réseau a changé. Fermez cette session et créez un nouveau QR code sur le réseau connecté.')
         import qrcode
         code=qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_M,border=4);code.add_data(state['url']);code.make(fit=True)
         return {'matrix':code.get_matrix()}
@@ -451,25 +477,69 @@ class QuickShare:
     def discover(self):
         if self.discovery and self.discovery.is_alive():return {'ok':True}
         def work():
-            found={};nonce=secrets.token_hex(16)
+            try:
+                interfaces=self.network.snapshot()['interfaces']
+                if not interfaces:raise ValueError('Actualisez les réseaux connectés avant de chercher les sessions Atlas.')
+                interfaces=interfaces[:16];found={};errors=[]
+                with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+                    for items,error in pool.map(self._discover_interface,interfaces):
+                        for item in items:found[(item['address'],item['port'])]=item
+                        if error:errors.append(error)
+                with self.lock:
+                    self.peers=list(found.values())[:64];self.discovery_state={'status':'complete','interfaces':len(interfaces),'error':' / '.join(errors)[:400],'updated':time.time()}
+            except Exception as exc:
+                with self.lock:self.discovery_state={'status':'error','error':str(exc),'interfaces':0}
+        with self.lock:self.discovery_state={'status':'searching','error':'','interfaces':0}
+        self.discovery=threading.Thread(target=work,daemon=True);self.discovery.start();return {'ok':True}
+
+    def _discover_interface(self,interface):
+        found={};nonce=secrets.token_hex(16)
+        try:
             with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
-                sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1);sock.settimeout(.5)
-                sock.bind(('',0));sock.sendto(json.dumps({'atlas':'discover-v1','nonce':nonce}).encode(),('255.255.255.255',DISCOVERY_PORT))
+                sock.setsockopt(socket.SOL_SOCKET,socket.SO_BROADCAST,1);sock.settimeout(.3);sock.bind((interface['address'],0))
+                targets={x for x in (interface.get('broadcast'),interface.get('gateway')) if x and x!=interface['address']}
+                for address in targets:sock.sendto(json.dumps({'atlas':'discover-v1','nonce':nonce}).encode(),(address,DISCOVERY_PORT))
                 deadline=time.monotonic()+3
                 while time.monotonic()<deadline:
                     try:
-                        packet,peer=sock.recvfrom(2048);data=json.loads(packet);private_ip(peer[0])
-                        if isinstance(data,dict) and data.get('atlas')=='offer-v1' and data.get('nonce')==nonce and type(data.get('port')) is int and 1024<=data['port']<=65535 and data.get('expires',0)>time.time():
-                            found[(peer[0],data['port'])]={'name':str(data.get('name','Atlas'))[:64],'url':f"https://{peer[0]}:{data['port']}/",'fingerprint':str(data.get('fingerprint',''))[:64]}
+                        packet,peer=sock.recvfrom(2048);data=json.loads(packet);private_ip(peer[0]);fp=data.get('fingerprint','') if isinstance(data,dict) else ''
+                        if ipaddress.ip_address(peer[0]) not in ipaddress.ip_network(interface['network']):continue
+                        if isinstance(data,dict) and data.get('atlas')=='offer-v1' and data.get('nonce')==nonce and type(data.get('port')) is int and 1024<=data['port']<=65535 and type(data.get('expires')) in {int,float} and data['expires']>time.time() and isinstance(fp,str) and len(fp)==64 and all(c in '0123456789abcdef' for c in fp):
+                            if self.session and peer[0]==self.session['address'] and data['port']==self.session['port']:continue
+                            found[(peer[0],data['port'])]={'name':str(data.get('name','Atlas'))[:64],'address':peer[0],'port':data['port'],'interface':interface['name'],'url':f"https://{peer[0]}:{data['port']}/#fp={fp}",'fingerprint':fp}
+                            if len(found)>=64:break
                     except (socket.timeout,ValueError,UnicodeError):continue
-            with self.lock:self.peers=list(found.values())[:64]
-        self.discovery=threading.Thread(target=work,daemon=True);self.discovery.start();return {'ok':True}
+            return list(found.values()),''
+        except OSError:return [],interface['name']+' : découverte UDP indisponible ; le QR code reste utilisable si HTTPS est accessible.'
 
-    def send(self,url,pin,paths,text=''):
+    def diagnose(self):
+        with self.lock:
+            if self.diagnostic_worker and self.diagnostic_worker.is_alive():return {'ok':True}
+            if not self.session or not self.snapshot()['active']:raise ValueError('Ouvrez une réception pour tester son lien exact.')
+            session=self.session;self.diagnostic={'status':'running'}
+        def work():
+            result={'status':'complete','local_https':False,'time':time.time(),'error':''}
+            connection=None
+            try:
+                context=ssl._create_unverified_context();context.minimum_version=ssl.TLSVersion.TLSv1_2
+                connection=http.client.HTTPSConnection(session['address'],session['port'],context=context,timeout=4);connection.connect()
+                if not hmac.compare_digest(hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest(),session['fingerprint']):raise ValueError('Le certificat local ne correspond pas à cette session.')
+                connection.request('GET','/health');response=connection.getresponse()
+                if response.status!=200 or json.loads(response.read(1024)).get('atlas')!='share-v1':raise ValueError('Le service de partage ne répond pas correctement.')
+                result['local_https']=True
+            except Exception as exc:result['error']=str(exc)
+            finally:
+                if connection:connection.close()
+            with self.lock:
+                if self.session is session:self.diagnostic=result
+        self.diagnostic_worker=threading.Thread(target=work,daemon=True);self.diagnostic_worker.start();return {'ok':True}
+
+    def send(self,url,pin,paths,text='',fingerprint_confirmed=False):
         parsed=urlsplit(url);host=private_ip(parsed.hostname or '')
         params=parse_qs(parsed.fragment);digest=params.get('fp',[''])[0];invite=params.get('invite',[''])[0]
-        if parsed.scheme!='https' or parsed.username or parsed.password or not parsed.port or not 1024<=parsed.port<=65535 or parsed.path not in {'','/'} or parsed.query or len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest) or len(invite)<32:
+        if parsed.scheme!='https' or parsed.username or parsed.password or not parsed.port or not 1024<=parsed.port<=65535 or parsed.path not in {'','/'} or parsed.query or len(digest)!=64 or any(c not in '0123456789abcdef' for c in digest) or invite and len(invite)<32:
             raise ValueError('Collez le lien complet du destinataire (avec empreinte et invitation), depuis son QR code ou son écran Atlas.')
+        if not invite and fingerprint_confirmed is not True:raise ValueError('Comparez l’empreinte avec celle affichée par le destinataire, puis confirmez son identité. La découverte seule ne prouve pas son identité.')
         if not isinstance(pin,str) or len(pin)!=6 or not pin.isdigit() or not isinstance(paths,list) or len(paths)>500 or not isinstance(text,str) or len(text)>32000 or not(paths or text):raise ValueError('Choisissez des fichiers ou un texte, avec le code à six chiffres.')
         rows=[]
         for value in paths:
@@ -493,7 +563,19 @@ class QuickShare:
         def work():
             try:
                 pair=json_post('/pair',{'pin':pin,'invite':invite,'name':socket.gethostname()});token=pair.get('token')
-                if not token:raise ValueError('Le destinataire doit autoriser cet appareil.')
+                if not token:
+                    identifier=pair.get('id');deadline=time.monotonic()+120
+                    with self.lock:self.sender['message']='En attente de l’autorisation sur le PC destinataire.'
+                    while identifier and time.monotonic()<deadline and not self.sender_cancel.wait(1):
+                        connection=connect()
+                        try:
+                            connection.request('GET','/pair/status?id='+quote(identifier));response=connection.getresponse();result=json.loads(response.read(65537))
+                        finally:connection.close()
+                        if result.get('token'):token=result['token'];break
+                        if result.get('status') in {'denied','expired'}:raise ValueError('Le destinataire a refusé la connexion ou la demande a expiré.')
+                    if self.sender_cancel.is_set():raise InterruptedError('Envoi arrêté avant autorisation.')
+                    if not token:raise ValueError('Autorisation non reçue du destinataire dans les deux minutes.')
+                    with self.lock:self.sender['message']='Appareil autorisé ; transfert en cours.'
                 if text:json_post('/text',{'text':text},token)
                 for row in rows:
                     if self.sender_cancel.is_set():raise InterruptedError('Envoi arrêté ; les sources sont conservées.')

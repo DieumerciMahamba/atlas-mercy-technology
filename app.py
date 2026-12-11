@@ -89,6 +89,7 @@ class AtlasServer(ThreadingHTTPServer):
         return (not hasattr(self,'updater') or self.updater.data['status'] not in {'preparing','installing'}) and not self.engine.cleaning and self.engine.state['status']!='scanning' and self.engine.duplicate['status']!='scanning' and not self.maintenance.snapshot()['active'] and not self.transfers.snapshot()['active'] and not self.quickshare.snapshot()['active'] and self.quickshare.sender['status']!='sending' and not self.printing.snapshot()['active']
 
     def server_close(self):
+        self.quickshare.network.close()
         self.network.cancel.set()
         self.memory.close()
         self.backups.close()
@@ -165,6 +166,7 @@ class Handler(BaseHTTPRequestHandler):
             files.update({'/interaction.js':'interaction.js','/interaction.css':'interaction.css'})
             files.update({'/resilience.js':'resilience.js','/resilience.css':'resilience.css','/launch.css':'launch.css'})
             files['/access.js']='access.js'
+            files.update({'/share.js':'share.js','/share.css':'share.css'})
             if path not in files:
                 return self.respond({"error": "Page introuvable."}, 404)
             target = WEB_ROOT / files[path]
@@ -360,6 +362,10 @@ class Handler(BaseHTTPRequestHandler):
             elif path == '/api/quick-share/start':
                 if not self.server.idle_for_update():raise ValueError('Terminez les opérations actives avant d’ouvrir un partage.')
                 result=self.server.quickshare.start(data.get('destination'),data.get('address'),data.get('quota',10*1024**3),data.get('paths'),data.get('persistent',False))
+            elif path == '/api/quick-share/networks':
+                result=self.server.quickshare.network.start()
+            elif path == '/api/quick-share/diagnose':
+                result=self.server.quickshare.diagnose()
             elif path == '/api/quick-share/stop':
                 result=self.server.quickshare.stop()
             elif path == '/api/quick-share/approve':
@@ -373,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
                 result=self.server.quickshare.discover()
             elif path == '/api/quick-share/send':
                 if self.server.maintenance.snapshot()['active'] or transfer_busy:raise ValueError('Une opération ou un transfert est actif.')
-                result=self.server.quickshare.send(data.get('url',''),data.get('pin',''),data.get('paths',[]),data.get('text',''))
+                result=self.server.quickshare.send(data.get('url',''),data.get('pin',''),data.get('paths',[]),data.get('text',''),data.get('fingerprint_confirmed',False))
             elif path == '/api/quick-share/cancel-send':
                 result=self.server.quickshare.cancel_send()
             elif path == '/api/quick-share/revoke':

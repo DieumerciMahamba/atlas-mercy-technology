@@ -36,10 +36,17 @@ try:
         request=Request(origin+'/api/'+path,data=json.dumps(body).encode() if body is not None else None,headers=headers)
         with urlopen(request,timeout=10) as response: return json.load(response)
     system=api('system')
-    assert system['version']=='4.0.1'
+    assert system['version']=='4.1.0'
     components=api('quick-share/components')
     assert components['https'] and components['qr'] and not components['network_listener_started']
-    for file in ['index.html','style.css','modern.css','motion.css','app.js','toolkit.js','operations.js','workbench.js','workbench.css','interaction.js','interaction.css','resilience.js','access.js','resilience.css','launch.css']:
+    api('quick-share/networks',{})
+    for _ in range(100):
+        sharing=api('quick-share')
+        if sharing['network']['status'] not in {'idle','loading'}:break
+        time.sleep(.1)
+    assert sharing['network']['status']=='complete',sharing['network']['error']
+    assert not sharing['active'],'Network inventory unexpectedly opened reception'
+    for file in ['index.html','style.css','modern.css','motion.css','app.js','toolkit.js','operations.js','workbench.js','workbench.css','interaction.js','interaction.css','resilience.js','access.js','share.js','share.css','resilience.css','launch.css']:
         with urlopen(origin+'/'+file,timeout=10) as r: content=r.read()
         assert hashlib.sha256(content).digest()==hashlib.sha256((root/'web'/file).read_bytes()).digest(),file
     with tempfile.TemporaryDirectory(prefix='atlas-portable-') as tmp:

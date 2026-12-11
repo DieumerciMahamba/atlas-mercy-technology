@@ -39,6 +39,36 @@ class QuickShareTests(unittest.TestCase):
         status,result=self.request('POST','/pair',{'pin':self.manager.session['pin'],'invite':self.manager.session['invite'],'name':'Test phone'})
         self.assertEqual(status,200);return result['token']
 
+    def test_local_diagnostic_and_visited_page_are_distinct_from_authorization(self):
+        self.manager.diagnose();self.manager.diagnostic_worker.join(8)
+        state=self.manager.snapshot();self.assertTrue(state['diagnostic']['local_https']);self.assertFalse(state['visitors']);self.assertFalse(state['pairs'])
+        self.assertEqual(self.request('GET','/')[0],200);self.assertTrue(self.manager.snapshot()['visitors']);self.assertFalse(self.manager.snapshot()['pairs'])
+
+    def test_two_receivers_never_share_same_windows_listener(self):
+        other=QuickShare(self.root/'other-receiver')
+        try:
+            other.start(str(self.inbox),'127.0.0.1',quota=1024**2)
+            self.assertNotEqual(self.manager.session['port'],other.session['port'])
+            self.manager.diagnose();other.diagnose();self.manager.diagnostic_worker.join(10);other.diagnostic_worker.join(10)
+            self.assertTrue(self.manager.diagnostic['local_https'],self.manager.diagnostic);self.assertTrue(other.diagnostic['local_https'],other.diagnostic)
+        finally:other.stop()
+
+    def test_changed_adapter_withdraws_link_and_qr(self):
+        self.manager.network.data.update(status='complete',interfaces=[],updated=time.time()+1)
+        state=self.manager.snapshot();self.assertTrue(state['network_changed']);self.assertFalse(state['url'])
+        with self.assertRaises(ValueError):self.manager.qr()
+
+    def test_discovered_pc_needs_fingerprint_check_and_receiver_consent(self):
+        url=self.manager.session['url'].split('/#')[0]+'/#fp='+self.manager.session['fingerprint']
+        with self.assertRaises(ValueError):self.manager.send(url,self.manager.session['pin'],[],text='must not send')
+        self.manager.send(url,self.manager.session['pin'],[],text='Receiver consent fixture',fingerprint_confirmed=True)
+        deadline=time.monotonic()+25
+        while not self.manager.snapshot()['pairs'] and time.monotonic()<deadline:time.sleep(.05)
+        pairs=self.manager.snapshot()['pairs'];self.assertTrue(pairs,self.manager.sender);self.assertEqual(pairs[0]['status'],'pending');self.assertFalse(self.manager.session['texts'])
+        self.manager.approve(pairs[0]['id'],True)
+        while self.manager.sender['status']=='sending' and time.monotonic()<deadline:time.sleep(.05)
+        self.assertEqual(self.manager.sender['status'],'complete',self.manager.sender);self.assertEqual(self.manager.session['texts'][0]['text'],'Receiver consent fixture')
+
     def test_https_pairing_file_unicode_conflicts_text_and_isolation(self):
         self.assertEqual(self.request('GET','/offer')[0],403)
         self.assertEqual(self.request('POST','/pair',{'pin':'WRONG'})[0],403)

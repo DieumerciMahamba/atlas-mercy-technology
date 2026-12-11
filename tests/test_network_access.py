@@ -23,6 +23,15 @@ class NetworkAccessTests(unittest.TestCase):
         with self.assertRaises(ValueError):prepare_access('access_remove',{'rule':'RemoteDesktop-UserMode-In-TCP'})
         remove=access_script('access_remove',{'action':'access_remove','rule':'Atlas-Mercy-'+'a'*24});self.assertIn('$r.Group -cne',remove)
 
+    def test_public_hotspot_permits_only_scoped_atlas_ports(self):
+        for kind,port in [('quickshare',38443),('quickdiscover',37947)]:
+            spec=validate_allow({**self.data(),'kind':kind,'profile':'Public','port':port})
+            command=access_script('access_allow',{'action':'access_allow',**spec})
+            self.assertTrue(spec['program']);self.assertIn('$params.Program=$a.program',command);self.assertIn('RemoteAddress=$a.remote',command)
+        self.assertIn("{'UDP'}",command)
+        for kind in ('rdp','smb'):
+            with self.assertRaises(ValueError):validate_allow({**self.data(),'kind':kind,'profile':'Public'})
+
     def test_rdp_requires_nla_and_respects_managed_policy(self):
         command=access_script('access_rdp_on',{'action':'access_rdp_on'})
         self.assertIn('Name UserAuthentication -Value 1',command);self.assertIn('politi',command);self.assertNotIn('net user',command.lower())
@@ -35,7 +44,9 @@ class NetworkAccessTests(unittest.TestCase):
         from atlas.diagnostics import powershell_json
         from atlas.equipment import ps_data
         scripts={'inventory':STATUS_SCRIPT}
-        for kind in ('rdp','smb','quickshare'):
+        from atlas.share_network import NETWORK_SCRIPT
+        scripts['share_network_inventory']=NETWORK_SCRIPT
+        for kind in ('rdp','smb','quickshare','quickdiscover'):
             spec={'action':'access_allow',**validate_allow({**self.data(),'kind':kind,'port':18443})};scripts[kind]=access_script('access_allow',spec)
         for action in ('access_rdp_on','access_rdp_off','access_remove','access_user_add','access_user_remove'):
             scripts[action]=access_script(action,{'action':action,'account':'PC\\fixture','sid':'S-1-5-21-1-2-3-1001','rule':'Atlas-Mercy-'+'a'*24})

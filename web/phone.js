@@ -1,6 +1,8 @@
 "use strict";
 const $=s=>document.querySelector(s),fragment=new URLSearchParams(location.hash.slice(1)),invite=fragment.get('invite')||'',storageKey='atlas-share-'+location.host,deviceKey='atlas-device-'+location.host;
-history.replaceState(null,'',location.pathname);let token=sessionStorage.getItem(storageKey)||'',pairId='',timer,files=[],uploaded=[],currentXHR=null,abortUpload=false,photoURLs=[];
+history.replaceState(null,'',location.pathname);let token=invite?'':sessionStorage.getItem(storageKey)||'',pairId='',timer,files=[],uploaded=[],currentXHR=null,abortUpload=false,photoURLs=[];
+// A new QR can target the same origin/port: fragment navigation must start a fresh session.
+window.addEventListener('hashchange',()=>{if(new URLSearchParams(location.hash.slice(1)).has('invite'))location.reload();});
 function message(text,error=false){$('#message').textContent=text;$('#message').style.color=error?'#b33542':'#245c72';}
 async function api(path,body){const response=await fetch(path,{method:body?'POST':'GET',headers:{'Content-Type':'application/json','X-Atlas-Share-Token':token},body:body?JSON.stringify(body):undefined});const data=await response.json();if(!response.ok)throw Error(data.error||'Échange indisponible.');return data;}
 function saveCredential(value){if(value){localStorage.setItem(deviceKey,JSON.stringify(value));message('Appareil mémorisé après validation sur le PC. Vous pouvez révoquer cet accès dans Atlas.');}}

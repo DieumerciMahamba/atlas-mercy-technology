@@ -24,6 +24,7 @@ def main():
         disk={'Number':7,'Name':'USB DE TEST UNIQUEMENT','UniqueId':'TEST-NOT-REAL-DISK','Size':16*1024**3,'SerialNumber':'TEST','BusType':'USB','PartitionStyle':'GPT','IsBoot':False,'IsSystem':False,'IsReadOnly':False,'IsOffline':False,'Health':'Healthy','Partitions':[{'Number':1,'Offset':1048576,'Size':8*1024**3,'DriveLetter':'R','Type':'Basic','IsBoot':False,'IsSystem':False,'IsHidden':False,'FileSystem':'NTFS','Label':'TEST','VolumeId':'TEST-VOLUME','SizeMin':1024**3,'SizeMax':15*1024**3}]}
         printer={'Name':'Imprimante de test','Driver':'Pilote fixture','Port':'TEST','Status':'Normal','Shared':False,'ShareName':'','Jobs':[{'Id':17,'Document':'Rapport fixture','Owner':'Test','Status':'Paused','Pages':3,'Size':1234,'Submitted':'123456'}]}
         engine=Inventory(Policy(temp_roots=[],cache_roots=[]));server=AtlasServer(('127.0.0.1',0),engine,config_path=root/'.atlas/preferences.json')
+        server.quickshare.network.data={'status':'complete','updated':time.time()+3600,'interfaces':[{'address':'127.0.0.1','name':'Wi-Fi de test uniquement','profile':'Private','verified':True,'recommended':True,'gateway':'','network':'127.0.0.0/8','index':99}],'neighbors':[],'recommended':'127.0.0.1','error':'','warnings':[]}
         server.equipment.data={
             'storage':{'status':'complete','updated':time.time(),'disks':[disk]},
             'hardware':{'status':'complete','updated':time.time(),'devices':[{'Name':'Périphérique test','Class':'USB','InstanceId':'USB\\TEST','HardwareIds':['USB\\VID_TEST'],'Problem':28,'Manufacturer':'Fixture','DriverVersion':None,'DriverProvider':None,'Signed':False}]},
@@ -35,13 +36,15 @@ def main():
         errors=[]
         def fake_diagnostic(script,*args,**kwargs):return {'disks':[copy.deepcopy(disk)]} if 'Get-Disk' in script else {'printers':[copy.deepcopy(printer)]}
         try:
-            with patch('atlas.quickshare.private_ip',side_effect=lambda value:value),patch('atlas.quickshare.local_addresses',return_value=['127.0.0.1']),patch.object(QuickShare,'_advertise',return_value=None),patch('atlas.technician.powershell_json',side_effect=fake_diagnostic),patch('atlas.printing.powershell_json',return_value={'printers':[printer]}),patch.object(server.equipment,'refresh',return_value={'ok':True}),sync_playwright() as pw:
+            with patch('atlas.quickshare.private_ip',side_effect=lambda value:value),patch('atlas.quickshare.local_addresses',return_value=['127.0.0.1']),patch.object(server.quickshare.network,'start',return_value={'ok':True}),patch.object(QuickShare,'_advertise',return_value=None),patch('atlas.technician.powershell_json',side_effect=fake_diagnostic),patch('atlas.printing.powershell_json',return_value={'printers':[printer]}),patch.object(server.equipment,'refresh',return_value={'ok':True}),sync_playwright() as pw:
                 browser=pw.chromium.launch(channel='msedge',headless=True)
                 context=browser.new_context(viewport={'width':1440,'height':1080},ignore_https_errors=True)
                 page=context.new_page();page.on('pageerror',lambda e:errors.append(str(e)))
+                page.set_default_timeout(15000)
                 page.goto(server.origin+'/#session='+server.token)
                 page.get_by_role('heading',name='Votre machine, sous contrôle.').wait_for()
                 page.locator('[data-page="browser"]').first.click();page.locator('#wb-path').fill(str(source));page.locator('[data-action="wb-browse"]').click()
+                expect(page.locator('#browser-content')).to_contain_text('Notes école.txt',timeout=15000)
                 page.get_by_role('button',name='Notes école.txt').click();expect(page.locator('.wb-text-preview')).to_contain_text('Une note pour Word')
                 page.get_by_role('button',name='Copier',exact=True).last.click();page.locator('#transfer-destination').fill(str(destination));page.get_by_role('button',name='Préparer l’aperçu').click()
                 page.get_by_role('heading',name='Prêt à confirmer').wait_for();page.locator('.wb-confirm').fill('COPIER');page.get_by_role('button',name='Confirmer le transfert').click()
@@ -69,7 +72,7 @@ def main():
                 page.locator('#quick-draft').fill('Réponse du PC');page.get_by_role('button',name='Publier ce texte').click();expect(phone.locator('#offered-text')).to_have_value('Réponse du PC',timeout=10000)
                 assert not phone.evaluate('document.documentElement.scrollWidth>innerWidth');phone.screenshot(path=str(output/'quick-share-phone.png'),full_page=True)
                 page.get_by_role('button',name='Fermer la session').click();assert not server.quickshare.snapshot()['active']
-                page.locator('#quick-permanent').select_option('true');page.locator('#quick-folder').fill(str(inbox));page.get_by_role('button',name='Autoriser la réception et créer le QR code').click();page.get_by_role('heading',name='Accès récurrent ouvert.').wait_for()
+                page.get_by_text('Durée et quota',exact=True).click();page.locator('#quick-permanent').select_option('true');page.locator('#quick-folder').fill(str(inbox));page.get_by_role('button',name='Autoriser la réception et créer le QR code').click();page.get_by_role('heading',name='Accès récurrent ouvert.').wait_for()
                 phone.goto(server.quickshare.session['url']);phone.locator('#pin').fill(server.quickshare.session['pin']);phone.locator('#remember-device').check();phone.locator('#device-name').fill('Téléphone test mémorisé');phone.get_by_role('button',name='Se connecter',exact=True).click();page.get_by_role('button',name='Mémoriser et autoriser').click();phone.locator('#exchange').wait_for(state='visible');expect(page.locator('#quick-content')).to_contain_text('Téléphone test mémorisé',timeout=10000)
                 assert phone.evaluate("Boolean(JSON.parse(localStorage.getItem('atlas-device-'+location.host)||'null')?.secret)"),'Remembered browser key was not stored'
                 old_port=server.quickshare.session['port'];page.get_by_role('button',name='Fermer la session').click();time.sleep(1);page.get_by_role('button',name='Autoriser la réception et créer le QR code').click();page.get_by_role('heading',name='Accès récurrent ouvert.').wait_for();assert server.quickshare.session['port']==old_port and server.quickshare.session['persistent']
@@ -85,6 +88,12 @@ def main():
                 browser.close()
             assert not errors,errors
             print(json.dumps({'ok':True,'checks':['passive document preview','verified copy via UI','desktop file deposit','SMB inventory view','missing-driver explanation','print-job preview (cancelled)','USB format preview (cancelled)','QR code','phone HTTPS pairing','phone upload','drag and drop + search','mobile printing request + cancelled confirmation','bidirectional text','persistent pairing + reconnect + revoke','390px layouts'],'repairs_or_formats_executed':0,'prints_executed':0,'browser_errors':errors}))
+        except Exception:
+            try:
+                page.screenshot(path=str(output/'workbench-failure.png'),full_page=True)
+                print(json.dumps({'browser_errors':errors,'visible_text':page.locator('#main').inner_text()[:3500]},ensure_ascii=True),flush=True)
+            except Exception:pass
+            raise
         finally:
             server.quickshare.stop()
             for _,(cancel,pause) in server.transfers.events.items():cancel.set();pause.clear()
